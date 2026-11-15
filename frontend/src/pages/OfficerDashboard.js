@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { MessageSquare, CheckCircle, Clock, Play, Star } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import VideoWatermark from '../components/VideoWatermark';
 
 const OfficerDashboard = () => {
   const [feedback, setFeedback] = useState([]);
@@ -352,6 +353,7 @@ const OfficerDashboard = () => {
                     onPause={() => setVideoPlaying(false)}
                     onError={() => toast.error('Video playback failed. Please try again.')}
                   />
+                  <VideoWatermark feedback={selectedFeedback} />
                   {!videoPlaying && (
                     <button
                       onClick={() => {

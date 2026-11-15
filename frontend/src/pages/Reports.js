@@ -9,13 +9,21 @@ import { toast } from 'sonner';
 import { Download, FileText } from 'lucide-react';
 
 const Reports = () => {
-  const [feedback, setFeedback] = useState([]);
+  const [allFeedback, setFeedback] = useState([]);
+  const [filterCategory, setFilterCategory] = useState('all');
   const [temples, setTemples] = useState([]);
   const [filterTemple, setFilterTemple] = useState('all');
   const [loading, setLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage] = useState(5);
   const logoDataUrlRef = useRef(null);
+  // Service categories: the report (counts, table, PDF, CSV) follows the category filter.
+  const categoryOptions = useMemo(() => [...new Set(allFeedback.map((f) => f.category || 'General'))].sort(), [allFeedback]);
+  const feedback = useMemo(
+    () => (filterCategory === 'all' ? allFeedback : allFeedback.filter((f) => (f.category || 'General') === filterCategory)),
+    [allFeedback, filterCategory]
+  );
+  useEffect(() => { setCurrentPage(1); }, [filterCategory]);
 
   const loadImageAsDataURL = async (url) => {
     if (logoDataUrlRef.current) {
@@ -141,13 +149,14 @@ const Reports = () => {
       item.temple_name,
       item.user_name,
       item.service,
+      item.category || 'General',
       item.rating + '/5',
       item.status,
       format(new Date(item.created_at), 'MMM dd, yyyy'),
     ]);
 
     autoTable(doc, {
-      head: [['ID', 'Temple', 'Devotee', 'Service', 'Rating', 'Status', 'Date']],
+      head: [['ID', 'Temple', 'Devotee', 'Service', 'Category', 'Rating', 'Status', 'Date']],
       body: tableData,
       startY: 48,
       theme: 'striped',
@@ -162,6 +171,24 @@ const Reports = () => {
         const pageNumber = doc.internal.getNumberOfPages();
         addFooter(pageNumber, pageNumber);
       },
+    });
+
+    // Category-wise summary
+    const byCat = {};
+    feedback.forEach((f) => {
+      const c = f.category || 'General';
+      byCat[c] = byCat[c] || { n: 0, sum: 0, resolved: 0, pending: 0 };
+      byCat[c].n += 1; byCat[c].sum += Number(f.rating) || 0;
+      if (f.status === 'Resolved') byCat[c].resolved += 1;
+      if (f.status === 'Pending') byCat[c].pending += 1;
+    });
+    autoTable(doc, {
+      head: [['Category', 'Feedback', 'Avg Rating', 'Pending', 'Resolved']],
+      body: Object.entries(byCat).sort((a, b) => b[1].n - a[1].n).map(([c, v]) => [c, v.n, (v.sum / v.n).toFixed(1), v.pending, v.resolved]),
+      startY: (doc.lastAutoTable?.finalY || 48) + 10,
+      theme: 'grid',
+      headStyles: { fillColor: [114, 28, 36], textColor: [255, 255, 255] },
+      styles: { fontSize: 8 },
     });
 
     const pageCount = doc.internal.getNumberOfPages();
@@ -186,13 +213,14 @@ const Reports = () => {
       toast.error('No feedback data to export');
       return;
     }
-    const headers = ['ID', 'Temple', 'Devotee Name', 'Mobile', 'Service', 'Rating', 'Status', 'Message', 'Date'];
+    const headers = ['ID', 'Temple', 'Devotee Name', 'Mobile', 'Service', 'Category', 'Rating', 'Status', 'Message', 'Date'];
     const rows = feedback.map((item) => [
       item.complaint_id,
       item.temple_name,
       item.user_name,
       item.user_mobile,
       item.service,
+      item.category || 'General',
       item.rating,
       item.status,
       item.message || '',
@@ -248,7 +276,8 @@ const Reports = () => {
       </div>
 
       {/* Filters and Export */}
-      <div className="flex items-center justify-between bg-white p-4 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl">
+        <div className="flex flex-wrap gap-3">
         <div className="w-64">
           <Select value={filterTemple} onValueChange={setFilterTemple}>
             <SelectTrigger data-testid="report-temple-filter">
@@ -263,6 +292,18 @@ const Reports = () => {
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="w-56">
+          <Select value={filterCategory} onValueChange={setFilterCategory}>
+            <SelectTrigger data-testid="report-category-filter">
+              <SelectValue placeholder="Filter by category" />
+            </SelectTrigger>
+            <SelectContent className="bg-white">
+              <SelectItem value="all">All Categories</SelectItem>
+              {categoryOptions.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         </div>
 
         <div className="flex gap-3">
@@ -324,7 +365,7 @@ const Reports = () => {
             >
               <div className="flex-1">
                 <p className="font-medium">{item.complaint_id} - {item.temple_name}</p>
-                <p className="text-sm text-[#4A5568]">{item.user_name} • {item.service}</p>
+                <p className="text-sm text-[#4A5568]">{item.user_name} • {item.service} <span className="whitespace-nowrap text-[#721C24] font-semibold">· {item.category || 'General'}</span></p>
               </div>
               <div className="flex items-center gap-4">
                 <span className="text-sm font-medium">{item.rating}/5</span>

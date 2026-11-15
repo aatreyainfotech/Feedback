@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { useKioskBusy } from '../components/KioskLayout';
+import { createWatermarkStream } from '../utils/watermarkRecorder';
 
 const PublicFeedbackSubmit = () => {
   const navigate = useNavigate();
@@ -58,6 +59,7 @@ const PublicFeedbackSubmit = () => {
   const faceDetectionBusyRef = useRef(false);
   const faceDetectorRef = useRef(null);
   const detectionCanvasRef = useRef(null);
+  const watermarkRef = useRef(null);
 
   const attachStreamToPreview = async (stream, retries = 10) => {
     const videoEl = videoPreviewRef.current;
@@ -264,9 +266,21 @@ const PublicFeedbackSubmit = () => {
         'video/mp4',
       ];
       const supportedMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-      const mediaRecorder = supportedMime
-        ? new MediaRecorder(stream, { mimeType: supportedMime })
-        : new MediaRecorder(stream);
+      // Watermark burned into the video (temple name + date & time); plain camera stream if not supported.
+      let recordStream = stream;
+      watermarkRef.current = null;
+      try {
+        const templeName = (temples.find((t) => String(t.id) === String(formData.temple_id)) || registeredTemple || {}).name || '';
+        const wm = createWatermarkStream(videoPreviewRef.current, stream, { title: templeName });
+        if (wm) { recordStream = wm.stream; watermarkRef.current = wm; }
+      } catch { /* record without the watermark */ }
+      let mediaRecorder;
+      try {
+        mediaRecorder = supportedMime ? new MediaRecorder(recordStream, { mimeType: supportedMime }) : new MediaRecorder(recordStream);
+      } catch {
+        watermarkRef.current?.stop(); watermarkRef.current = null;
+        mediaRecorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
+      }
       
       const chunks = [];
       
@@ -278,6 +292,8 @@ const PublicFeedbackSubmit = () => {
       
       mediaRecorder.onstop = () => {
         const blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
+        watermarkRef.current?.stop();
+        watermarkRef.current = null;
 
 if (blob.size === 0) {
   toast.error("Video recording failed. Please try again.");
@@ -285,7 +301,9 @@ if (blob.size === 0) {
 }
         setVideoBlob(blob);
         setVideoPreview(URL.createObjectURL(blob));
-        
+        watermarkRef.current?.stop();
+        watermarkRef.current = null;
+
         if (videoStreamRef.current) {
           videoStreamRef.current.getTracks().forEach(track => track.stop());
         }

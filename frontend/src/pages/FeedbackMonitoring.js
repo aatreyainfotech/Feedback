@@ -9,6 +9,7 @@ import { Star, Play, UserPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { roleLabel, useOfficerRoles } from '../utils/officerRoles';
+import VideoWatermark from '../components/VideoWatermark';
 
 // Assign / Reassign EO / Officer: the Super Admin, or an admin the Super Admin gave "Assign EO / Officer".
 const canAssignOfficer = () => {
@@ -53,6 +54,7 @@ const FeedbackMonitoring = () => {
     setVideoPlaying(false);
   }, [selectedFeedback]);
   const [filterTemple, setFilterTemple] = useState('all');
+  const [filterCategory, setFilterCategory] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage] = useState(5);
 
@@ -121,10 +123,19 @@ const FeedbackMonitoring = () => {
     );
   };
 
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(feedback.length / rowsPerPage)), [feedback.length, rowsPerPage]);
+  const categoryOptions = useMemo(
+    () => [...new Set(feedback.map((f) => f.category || 'General'))].sort(),
+    [feedback]
+  );
+  const shownFeedback = useMemo(
+    () => (filterCategory === 'all' ? feedback : feedback.filter((f) => (f.category || 'General') === filterCategory)),
+    [feedback, filterCategory]
+  );
+  useEffect(() => { setCurrentPage(1); }, [filterCategory]);
+  const totalPages = useMemo(() => Math.max(1, Math.ceil(shownFeedback.length / rowsPerPage)), [shownFeedback.length, rowsPerPage]);
   const pagedFeedback = useMemo(
-    () => feedback.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage),
-    [feedback, currentPage, rowsPerPage]
+    () => shownFeedback.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage),
+    [shownFeedback, currentPage, rowsPerPage]
   );
 
   const handlePageChange = (newPage) => {
@@ -196,7 +207,7 @@ const FeedbackMonitoring = () => {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-4 bg-white p-4 rounded-xl">
+      <div className="flex flex-wrap gap-4 bg-white p-4 rounded-xl">
         <div className="w-48">
           <Select value={filterStatus} onValueChange={setFilterStatus}>
             <SelectTrigger data-testid="status-filter">
@@ -223,6 +234,20 @@ const FeedbackMonitoring = () => {
                 <SelectItem key={temple.id} value={temple.id}>
                   {temple.name}
                 </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="w-56">
+          <Select value={filterCategory} onValueChange={setFilterCategory}>
+            <SelectTrigger data-testid="category-filter">
+              <SelectValue placeholder="Filter by category" />
+            </SelectTrigger>
+            <SelectContent className="bg-white">
+              <SelectItem value="all">All Categories</SelectItem>
+              {categoryOptions.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -284,7 +309,10 @@ const FeedbackMonitoring = () => {
                     <div className="text-xs text-[#4A5568]">{item.user_mobile}</div>
                   </div>
                 </TableCell>
-                <TableCell className="text-[#4A5568]">{item.service}</TableCell>
+                <TableCell className="text-[#4A5568]">
+                  <span className="block">{item.service}</span>
+                  <span className="inline-block whitespace-nowrap mt-0.5 rounded-full bg-[#FDF2E9] px-2 py-0.5 text-[11px] font-semibold text-[#721C24]" data-testid="feedback-category">{item.category || 'General'}</span>
+                </TableCell>
                 <TableCell>{renderStars(item.rating)}</TableCell>
                 <TableCell>{getStatusBadge(item.status)}</TableCell>
                 <TableCell className="text-[#4A5568]">
@@ -353,7 +381,7 @@ const FeedbackMonitoring = () => {
         </div>
         <div className="flex items-center justify-between p-4 bg-white border-t border-slate-200">
           <div className="text-sm text-slate-500">
-            Showing {Math.min((currentPage - 1) * rowsPerPage + 1, feedback.length)} - {Math.min(currentPage * rowsPerPage, feedback.length)} of {feedback.length}
+            Showing {Math.min((currentPage - 1) * rowsPerPage + 1, shownFeedback.length)} - {Math.min(currentPage * rowsPerPage, shownFeedback.length)} of {shownFeedback.length}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -410,6 +438,7 @@ const FeedbackMonitoring = () => {
                       onPause={() => setVideoPlaying(false)}
                       onError={() => toast.error('Video playback failed. Please try again.')}
                     />
+                    <VideoWatermark feedback={selectedFeedback} />
                     {!videoPlaying && (
                       <button
                         onClick={() => {
@@ -438,6 +467,7 @@ const FeedbackMonitoring = () => {
                 <div>
                   <p className="text-sm text-[#4A5568]">Service</p>
                   <p className="font-medium">{selectedFeedback.service}</p>
+                  <p className="text-sm text-[#721C24] font-semibold">Category: {selectedFeedback.category || 'General'}</p>
                 </div>
                 <div>
                   <p className="text-sm text-[#4A5568]">Devotee</p>

@@ -4,7 +4,7 @@ Temple Feedback Management System - SQL Server Backend
 FastAPI backend with SQL Server database support
 """
 
-from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File, Form, Query, Request, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File, Form, Query, Request, BackgroundTasks, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -392,6 +392,28 @@ def normalize_optional_upload_reference(file_path: Optional[str]) -> Optional[st
         return str(file_path).replace('\\', '/').strip()
 
 
+SERVICE_DEFAULT_CATEGORY = "General"
+_service_categories = {"at": 0.0, "map": {}}
+
+
+def _invalidate_service_categories():
+    _service_categories["at"] = 0.0
+    clear_cached_responses()
+
+
+def service_category(service_name) -> str:
+    """Category of a service, by its name (services are matched by name in feedback). Refreshed every minute."""
+    now = time.time()
+    if now - _service_categories["at"] > 60:
+        try:
+            rows = execute_query("SELECT name, category FROM services", fetch_all=True) or []
+            _service_categories["map"] = {str(r['name']).strip().lower(): (r.get('category') or SERVICE_DEFAULT_CATEGORY) for r in rows}
+        except Exception:
+            pass
+        _service_categories["at"] = now
+    return _service_categories["map"].get(str(service_name or "").strip().lower(), SERVICE_DEFAULT_CATEGORY)
+
+
 def serialize_feedback_item(feedback_item: dict) -> dict:
     """Convert a feedback row into the API response shape quickly."""
     video_ref = normalize_optional_upload_reference(
@@ -406,6 +428,7 @@ def serialize_feedback_item(feedback_item: dict) -> dict:
         "user_name": feedback_item['user_name'],
         "user_mobile": feedback_item['user_mobile'],
         "service": feedback_item['service'],
+        "category": service_category(feedback_item['service']),
         "rating": feedback_item['rating'],
         "message": feedback_item['message'],
         "video_url": video_ref,
@@ -1271,6 +1294,22 @@ def ensure_account_schema():
             CREATE INDEX IX_password_reset_otps_account ON password_reset_otps (account_type, account_id, created_at DESC);
         END
         """,
+        # Service categories: every service belongs to a category (shown with each feedback, in filters and reports).
+        """
+        IF COL_LENGTH('services', 'category') IS NULL
+        BEGIN
+            ALTER TABLE services ADD category NVARCHAR(100) NULL;
+        END
+        """,
+        """
+        UPDATE services SET category = CASE
+            WHEN name IN ('Darshan') THEN 'Darshan & Queue'
+            WHEN name IN ('Prasadam', 'Annadhanam', 'Annadanam', 'Annaprasadam') THEN 'Prasadam & Annadanam'
+            WHEN name IN ('Pooja', 'Seva', 'Homam', 'Abhishekam') THEN 'Pooja & Seva'
+            WHEN name IN ('Donation', 'Hundi', 'Hundial') THEN 'Donations & Hundi'
+            ELSE 'General' END
+        WHERE category IS NULL;
+        """,
     ]
     for query in statements:
         try:
@@ -2039,7 +2078,7 @@ async def get_services():
         return cached
 
     services = execute_query(
-        "SELECT id, name, display_order, created_at FROM services WHERE is_active = 1 ORDER BY display_order",
+        "SELECT id, name, display_order, created_at, category FROM services WHERE is_active = 1 ORDER BY display_order",
         fetch_all=True,
     )
     response = [
@@ -2047,6 +2086,7 @@ async def get_services():
             "id": str(s['id']),
             "name": s['name'],
             "order": s['display_order'],
+            "category": s.get('category') or SERVICE_DEFAULT_CATEGORY,
             "created_at": s['created_at'].isoformat() if s['created_at'] else None
         }
         for s in services
@@ -2054,30 +2094,58 @@ async def get_services():
     set_cached_response(cache_key, response)
     return response
 
+
+def _clean_category(raw) -> str:
+    value = " ".join(str(raw or "").split())[:100]
+    return value or SERVICE_DEFAULT_CATEGORY
+
+
 @app.post("/api/services")
-async def create_service(name: str = Query(...), current_admin = Depends(get_current_admin)):
-    """Create a new service"""
+async def create_service(name: str = Query(...), category: Optional[str] = Query(None), current_admin = Depends(get_current_admin)):
+    """Create a new service (with its category)"""
     # Get max order
     max_order = execute_query("SELECT MAX(display_order) as max_order FROM services", fetch_one=True)
     order = (max_order['max_order'] or 0) + 1
-    
+
     service_id = str(uuid.uuid4())
-    
+    cat = _clean_category(category)
+
     execute_query(
-        "INSERT INTO services (id, name, display_order) VALUES (?, ?, ?)",
-        (service_id, name, order)
+        "INSERT INTO services (id, name, display_order, category) VALUES (?, ?, ?, ?)",
+        (service_id, name, order, cat)
     )
-    
+    _invalidate_service_categories()
+
     return {
         "id": service_id,
         "name": name,
-        "order": order
+        "order": order,
+        "category": cat,
     }
+
+
+@app.put("/api/services/{service_id}")
+async def update_service(service_id: str, payload: dict = Body(...), current_admin = Depends(get_current_admin)):
+    """Rename a service and / or change its category."""
+    row = execute_query("SELECT id, name FROM services WHERE id = ?", (service_id,), fetch_one=True)
+    if not row:
+        raise HTTPException(status_code=404, detail="Service not found")
+    name = " ".join(str(payload.get('name') or row['name']).split())[:100]
+    if not name:
+        raise HTTPException(status_code=400, detail="Service name is required")
+    cat = _clean_category(payload.get('category'))
+    execute_query("UPDATE services SET name = ?, category = ? WHERE id = ?", (name, cat, service_id))
+    if name != row['name']:
+        # keep old feedback linked to the renamed service
+        execute_query("UPDATE feedback SET service = ? WHERE service = ?", (name, row['name']))
+    _invalidate_service_categories()
+    return {"id": service_id, "name": name, "category": cat}
 
 @app.delete("/api/services/{service_id}")
 async def delete_service(service_id: str, current_admin = Depends(get_current_admin)):
     """Delete service"""
     execute_query("DELETE FROM services WHERE id = ?", (service_id,))
+    _invalidate_service_categories()
     return {"message": "Service deleted successfully"}
 
 # =====================================================
