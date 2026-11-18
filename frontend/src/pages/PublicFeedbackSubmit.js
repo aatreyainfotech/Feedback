@@ -266,12 +266,12 @@ const PublicFeedbackSubmit = () => {
         'video/mp4',
       ];
       const supportedMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-      // Watermark burned into the video (temple name + date & time); plain camera stream if not supported.
+      // Watermark burned into the video (temple name + date & time + service); plain camera stream if not supported.
       let recordStream = stream;
       watermarkRef.current = null;
       try {
         const templeName = (temples.find((t) => String(t.id) === String(formData.temple_id)) || registeredTemple || {}).name || '';
-        const wm = createWatermarkStream(videoPreviewRef.current, stream, { title: templeName });
+        const wm = createWatermarkStream(videoPreviewRef.current, stream, { title: templeName, service: formData.service });
         if (wm) { recordStream = wm.stream; watermarkRef.current = wm; }
       } catch { /* record without the watermark */ }
       let mediaRecorder;

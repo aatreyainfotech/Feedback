@@ -1,5 +1,5 @@
 // Records the camera with a watermark burned into the video: every frame of the live preview is drawn on a
-// canvas with the temple name and the date & time (IST) on it, and the canvas (plus the microphone audio) is
+// canvas with the temple name, the date & time (IST) and the service on it, and the canvas (plus the microphone audio) is
 // what MediaRecorder records. Returns null when the browser cannot record a canvas - the caller then records
 // the plain camera stream as before.
 
@@ -10,7 +10,7 @@ export const istStamp = (d = new Date()) => d.toLocaleString('en-IN', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
 });
 
-export function createWatermarkStream(videoEl, sourceStream, { title = '', subtitle = 'Devotee Feedback' } = {}) {
+export function createWatermarkStream(videoEl, sourceStream, { title = '', subtitle = 'Devotee Feedback', service = '' } = {}) {
   if (!videoEl || !sourceStream) return null;
   const canvas = document.createElement('canvas');
   if (typeof canvas.captureStream !== 'function') return null;
@@ -49,6 +49,16 @@ export function createWatermarkStream(videoEl, sourceStream, { title = '', subti
       const sub = subtitle;
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.fillText(sub, W - pad - ctx.measureText(sub).width, H - band + base * 2.5);
+      if (service) {   // service the devotee picked (Laddu, Darshan ...), top right
+        ctx.font = `bold ${base}px system-ui, sans-serif`;
+        let sv = service;
+        while (sv.length > 4 && ctx.measureText(sv).width > W * 0.6) sv = `${sv.slice(0, -2)}…`.replace(/……$/, '…');
+        const sw = ctx.measureText(sv).width + pad * 2;
+        ctx.fillStyle = 'rgba(245,217,139,0.92)';
+        ctx.fillRect(W - pad - sw, pad, sw, Math.round(base * 1.7));
+        ctx.fillStyle = '#5A161C';
+        ctx.fillText(sv, W - sw, pad + base * 1.2);
+      }
     }
   };
   draw();
