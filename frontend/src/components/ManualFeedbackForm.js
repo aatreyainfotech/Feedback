@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Star, CheckCircle2, Languages } from 'lucide-react';
+import { ArrowLeft, Star, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '../utils/api';
-import { ANSWERS, ANSWER_STYLE, LANGS, questionText, t } from '../utils/feedbackI18n';
+import { ANSWERS, ANSWER_STYLE, LANGS, questionText, serviceName, t } from '../utils/feedbackI18n';
 
 // Manual Feedback: devotee details, then each question answered with big touch buttons
 // (Excellent / Good / Average / Poor, or 1-5 stars), optional comments.
@@ -55,22 +55,34 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
 
   return (
     <div className="relative z-10 container mx-auto px-3 py-6 sm:px-4 sm:py-8 page-container">
-      <div className="mx-auto mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={onBack} data-testid="manual-back" className="inline-flex items-center gap-2 rounded-full bg-white/95 px-4 py-2.5 font-bold text-[#721C24] shadow-lg">
-          <ArrowLeft className="h-5 w-5" /> {s.back}
-        </button>
-        <div className="inline-flex items-center gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/20">
-          <Languages className="ml-2 h-4 w-4 text-[#F4C430]" />
+      {/* app bar: back, title + temple, progress; sticks to the top while scrolling */}
+      <div className="sticky top-0 z-30 -mx-3 mb-4 bg-gradient-to-b from-[#5A161C] to-[#721C24] px-3 pb-3 pt-2 shadow-xl sm:mx-auto sm:max-w-3xl sm:rounded-2xl" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={onBack} data-testid="manual-back" aria-label={s.back}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white ring-1 ring-white/25 active:scale-95">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-lg sm:text-2xl font-extrabold leading-tight text-[#F4C430]">{s.manual}</p>
+            <p className="truncate text-xs sm:text-sm text-white/80">{temple?.name}</p>
+          </div>
+          {total > 0 && (
+            <div className="relative h-12 w-12 shrink-0" title={`${done}/${total} ${s.answered}`}>
+              <svg viewBox="0 0 36 36" className="h-12 w-12 -rotate-90">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="4" />
+                <circle cx="18" cy="18" r="15" fill="none" stroke="#F4C430" strokeWidth="4" strokeLinecap="round"
+                  strokeDasharray={`${(done / total) * 94.25} 94.25`} className="transition-all duration-500" />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold text-white">{done}/{total}</span>
+            </div>
+          )}
+        </div>
+        <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-full bg-black/25 p-1">
           {LANGS.map((l) => (
             <button key={l.code} type="button" onClick={() => onLang(l.code)}
-              className={`rounded-full px-3 py-1.5 text-sm font-bold ${lang === l.code ? 'bg-[#F4C430] text-[#721C24]' : 'text-white'}`}>{l.label}</button>
+              className={`rounded-full py-1.5 text-sm font-bold transition ${lang === l.code ? 'bg-[#F4C430] text-[#721C24] shadow' : 'text-white'}`}>{l.label}</button>
           ))}
         </div>
-      </div>
-
-      <div className="mx-auto mb-5 max-w-3xl text-center">
-        <h1 className="text-3xl sm:text-5xl font-extrabold text-[#F4C430]">{s.manual}</h1>
-        <p className="mt-1 text-base sm:text-xl text-white/90">{temple?.name}</p>
       </div>
 
       <form onSubmit={submit} className="mx-auto max-w-3xl space-y-4">
@@ -94,7 +106,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
                 {services.map((sv) => (
                   <button key={sv.id} type="button" onClick={() => setForm({ ...form, service: form.service === sv.name ? '' : sv.name })}
                     className={`rounded-full border-2 px-4 py-2 text-base font-semibold transition ${form.service === sv.name ? 'border-[#721C24] bg-[#721C24] text-white' : 'border-[#E8D5B7] bg-white text-[#721C24]'}`}>
-                    {sv.name}
+                    {serviceName(sv, lang)}
                   </button>
                 ))}
               </div>
@@ -107,11 +119,6 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
             <p className="text-xl font-extrabold text-[#721C24]">{s.questions}</p>
             {total > 0 && <span className="rounded-full bg-[#FDF2E9] px-3 py-1 text-sm font-bold text-[#721C24]">{done}/{total} {s.answered}</span>}
           </div>
-          {total > 0 && (
-            <div className="mb-4 h-2 overflow-hidden rounded-full bg-[#F1E4D3]">
-              <div className="h-full rounded-full bg-gradient-to-r from-[#F4C430] to-[#721C24] transition-all" style={{ width: `${(done / total) * 100}%` }} />
-            </div>
-          )}
           {questions === null && <p className="py-6 text-center text-[#4A5568]">Loading…</p>}
           {questions?.length === 0 && <p className="py-6 text-center text-[#4A5568]">{s.noQuestions}</p>}
           <div className="space-y-4">
@@ -160,7 +167,9 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           <textarea data-testid="manual-comments" rows={3} value={form.message} placeholder={s.commentsPh}
             onChange={(e) => setForm({ ...form, message: e.target.value })}
             className="mt-2 w-full rounded-xl border-2 border-[#E2E8F0] p-3 text-lg outline-none focus:border-[#721C24]" />
-          <div className="mt-4 flex gap-3">
+        </div>
+        <div className="sticky bottom-0 z-30 -mx-3 border-t border-[#E8D5B7] bg-white/95 px-3 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] backdrop-blur sm:mx-0 sm:rounded-2xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <div className="flex gap-3">
             <button type="button" onClick={() => { setAnswers({}); setForm({ user_name: '', user_mobile: '', service: '', message: '' }); setMissing(false); }}
               className="h-14 flex-1 rounded-xl border-2 border-[#721C24] text-lg font-bold text-[#721C24]">{s.clear}</button>
             <button type="submit" disabled={submitting || total === 0} data-testid="manual-submit"

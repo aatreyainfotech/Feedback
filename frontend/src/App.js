@@ -43,6 +43,7 @@ function App() {
           
           {/* Temple QR code: devotees give feedback on their own phone, outside the kiosk */}
           <Route path="/feedback/:templeId" element={<PublicFeedbackSubmit />} />
+          <Route path="/f/:templeId" element={<PublicFeedbackSubmit />} />
 
           {/* Temple Setup (Tablet Registration) */}
           <Route path="/setup-temple" element={<TempleSetup />} />

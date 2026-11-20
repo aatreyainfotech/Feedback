@@ -52,7 +52,7 @@ const getServiceIcon = (name) => {
   return serviceIcons[name] || '📋';
 };
 
-const BLANK = { id: null, name: '', category: '' };
+const BLANK = { id: null, name: '', category: '', name_te: '', name_hi: '' };
 
 const Services = () => {
   const [services, setServices] = useState([]);
@@ -102,10 +102,10 @@ const Services = () => {
     setSaving(true);
     try {
       if (form.id) {
-        await api.put(`/services/${form.id}`, { name, category });
+        await api.put(`/services/${form.id}`, { name, category, name_te: form.name_te.trim(), name_hi: form.name_hi.trim() });
         toast.success('Service updated');
       } else {
-        await api.post('/services', null, { params: { name, category } });
+        await api.post('/services', null, { params: { name, category, name_te: form.name_te.trim(), name_hi: form.name_hi.trim() } });
         toast.success('Service created successfully');
       }
       setForm(null);
@@ -164,10 +164,13 @@ const Services = () => {
                 >
                   <div className="text-4xl mb-2">{getServiceIcon(service.name)}</div>
                   <h3 className="font-semibold text-[#721C24] text-lg leading-snug">{service.name}</h3>
+                  {(service.name_te || service.name_hi) && (
+                    <p className="mt-0.5 text-sm leading-snug text-slate-700">{[service.name_te, service.name_hi].filter(Boolean).join(' · ')}</p>
+                  )}
                   <p className="mt-1 text-xs text-[#4A5568]">{service.category || 'General'}</p>
                   <div className="absolute top-2 right-2 flex gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-300">
                     <button
-                      onClick={() => setForm({ id: service.id, name: service.name, category: service.category || 'General' })}
+                      onClick={() => setForm({ id: service.id, name: service.name, category: service.category || 'General', name_te: service.name_te || '', name_hi: service.name_hi || '' })}
                       data-testid={`edit-service-${service.id}`}
                       title="Edit"
                       className="w-8 h-8 bg-amber-100 hover:bg-amber-500 text-amber-700 hover:text-white rounded-full flex items-center justify-center"
@@ -213,6 +216,19 @@ const Services = () => {
                   data-testid="service-name-input" placeholder="Enter service name" required className="mt-1.5" maxLength={100} />
                 {!form.id && <p className="text-sm text-[#4A5568] mt-2">Suggested: Annadhanam, Darshan, Prasadam, Pooja, Donation, Seva, Archana</p>}
               </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="name_te" className="text-[#721C24]">Name in Telugu</Label>
+                  <Input id="name_te" value={form.name_te} onChange={(e) => setForm({ ...form, name_te: e.target.value })}
+                    data-testid="service-name-te" placeholder="ఉదా: లడ్డు" className="mt-1.5" maxLength={100} />
+                </div>
+                <div>
+                  <Label htmlFor="name_hi" className="text-[#721C24]">Name in Hindi</Label>
+                  <Input id="name_hi" value={form.name_hi} onChange={(e) => setForm({ ...form, name_hi: e.target.value })}
+                    data-testid="service-name-hi" placeholder="जैसे: लड्डू" className="mt-1.5" maxLength={100} />
+                </div>
+              </div>
+              <p className="-mt-2 text-xs text-[#4A5568]">Devotees see the service in the language they choose (తెలుగు | English | हिन्दी). Empty = English name.</p>
               <div>
                 <Label htmlFor="category" className="text-[#721C24]">Category</Label>
                 <Input id="category" list="service-categories" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}

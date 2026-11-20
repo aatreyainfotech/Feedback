@@ -12,6 +12,11 @@ const MAROON = '#721C24';
 
 export const templeFeedbackUrl = (temple) => `${PUBLIC_SITE_URL}/feedback/${String(temple.id).toLowerCase()}`;
 
+// What the QR code itself holds: the same page as a short link in capitals (HTTPS://FB.AATREYA.ORG/F/<32 hex>).
+// Capitals + digits use the QR 'alphanumeric' mode, so the code has far fewer, bigger squares and any phone
+// camera reads it quickly - even from a distance or a small print. Old printed codes (/feedback/<id>) still work.
+export const templeQrPayload = (temple) => `${PUBLIC_SITE_URL}/F/${String(temple.id).replace(/-/g, '')}`.toUpperCase();
+
 // QR codes are made and downloaded only by the Super Admin.
 export const isSuperAdminUser = () => {
   try {
@@ -44,7 +49,7 @@ const loadLogo = async (temple) => {
 export const renderTempleQr = async (temple, size) => {
   const canvas = document.createElement('canvas');
   const logo = await loadLogo(temple);
-  await QRCode.toCanvas(canvas, templeFeedbackUrl(temple), {
+  await QRCode.toCanvas(canvas, templeQrPayload(temple), {
     width: size,
     margin: 2,
     errorCorrectionLevel: logo ? 'H' : 'M',

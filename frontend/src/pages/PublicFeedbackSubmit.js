@@ -14,12 +14,17 @@ import { useKioskBusy } from '../components/KioskLayout';
 import { createWatermarkStream } from '../utils/watermarkRecorder';
 import FeedbackMethodChooser from '../components/FeedbackMethodChooser';
 import ManualFeedbackForm from '../components/ManualFeedbackForm';
-import { t as tr } from '../utils/feedbackI18n';
+import { t as tr, serviceName, LANGS } from '../utils/feedbackI18n';
 
 const PublicFeedbackSubmit = () => {
   const navigate = useNavigate();
   // Set when a devotee opens the page from a temple's QR code on their own phone.
-  const { templeId } = useParams();
+  // From the QR code: /feedback/<temple id> or the short /F/<id without dashes> (any letter case).
+  const { templeId: rawTempleId } = useParams();
+  const templeId = (() => {
+    const v = String(rawTempleId || '').toLowerCase();
+    return /^[0-9a-f]{32}$/.test(v) ? `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20)}` : (rawTempleId ? v : undefined);
+  })();
   const isQrVisit = Boolean(templeId);
   const [qrTempleMissing, setQrTempleMissing] = useState(false);
   const [temples, setTemples] = useState([]);
@@ -54,6 +59,7 @@ const PublicFeedbackSubmit = () => {
     setLangState(code);
     try { localStorage.setItem('feedback_lang', code); } catch { /* private mode */ }
   };
+  const L = tr(lang);
 
   // Recording, uploading and watching the preview all happen without touching the screen.
   useKioskBusy(isRecording || submitting || previewPlaying);
@@ -394,17 +400,17 @@ if (blob.size === 0) {
     e.preventDefault();
     
     if (!formData.temple_id || !formData.user_name || !formData.user_mobile || !formData.service || formData.rating === 0) {
-      toast.error('Please fill all required fields');
+      toast.error(L.fillAll);
       return;
     }
 
     if (formData.user_mobile.length !== 10) {
-      toast.error('Please enter a valid 10-digit mobile number');
+      toast.error(L.needMobile);
       return;
     }
 
     if (!videoBlob) {
-      toast.error('Please record a video');
+      toast.error(L.needVideo);
       return;
     }
 
@@ -504,7 +510,7 @@ if (blob.size === 0) {
                 data-testid="create-new-feedback-button"
                 className="w-full h-20 bg-[#721C24] hover:bg-[#5A161C] text-white text-2xl font-semibold rounded-xl border-4 border-white/30"
               >
-                Create New Feedback
+                {L.newFeedback}
               </Button>
             </div>
           </div>
@@ -540,10 +546,10 @@ if (blob.size === 0) {
 
           {/* Success Message */}
           <h1 className="text-3xl sm:text-4xl font-bold text-[#721C24] mb-4">
-            Successfully Submitted!
+            {L.submitted}
           </h1>
           <p className="text-xl sm:text-2xl text-[#4A5568] mb-6 sm:mb-8">
-            Thank you for visiting
+            {L.thankYou}
           </p>
 
           {/* Temple Name */}
@@ -569,7 +575,7 @@ if (blob.size === 0) {
 
           {/* Transaction ID */}
           <div className="bg-[#721C24] text-white p-6 sm:p-8 rounded-2xl mb-8">
-            <p className="text-lg mb-2">Your Transaction ID</p>
+            <p className="text-lg mb-2">{L.yourId}</p>
             <p className="text-3xl sm:text-5xl font-bold tracking-wider break-all" data-testid="transaction-id">
               {complaintId}
             </p>
@@ -591,7 +597,7 @@ if (blob.size === 0) {
               data-testid="clear-feedback-button"
               className="h-16 bg-[#721C24] hover:bg-[#5A161C] text-white text-lg font-semibold"
             >
-              Create New Feedback
+              {L.newFeedback}
             </Button>
           </div>
         </div>
@@ -634,24 +640,40 @@ if (blob.size === 0) {
       )}
       {method === 'video' && (
       <div className="relative z-10 container mx-auto px-4 py-8 page-container">
-        <button
-          type="button"
-          onClick={() => {
+        {/* app bar (phone): back, title, temple, language */}
+        <div className="sticky top-0 z-30 -mx-3 mb-4 bg-gradient-to-b from-[#5A161C] to-[#721C24] px-3 pb-3 shadow-xl sm:mx-auto sm:max-w-2xl sm:rounded-2xl" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
             stopRecording();
             clearVideo();
             videoStreamRef.current?.getTracks().forEach((track) => track.stop());
             videoStreamRef.current = null;
             setMethod(null);
           }}
-          data-testid="video-back"
-          className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/95 px-4 py-2.5 font-bold text-[#721C24] shadow-lg"
-        >
-          ← {tr(lang).back}
-        </button>
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-3xl sm:text-5xl font-bold text-[#F4C430] mb-2">Create Feedback</h1>
-          <p className="text-base sm:text-xl text-white/90">Share your temple experience with us</p>
+              data-testid="video-back"
+              aria-label={L.back}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-xl font-bold text-white ring-1 ring-white/25 active:scale-95"
+            >
+              ←
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-lg sm:text-2xl font-extrabold leading-tight text-[#F4C430]">{L.createFeedback}</p>
+              <p className="truncate text-xs sm:text-sm text-white/80">{registeredTemple?.name}</p>
+            </div>
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-full bg-black/25 p-1">
+            {LANGS.map((l) => (
+              <button key={l.code} type="button" onClick={() => setLang(l.code)}
+                className={`rounded-full py-1.5 text-sm font-bold transition ${lang === l.code ? 'bg-[#F4C430] text-[#721C24] shadow' : 'text-white'}`}>{l.label}</button>
+            ))}
+          </div>
+        </div>
+        {/* Header (tablet / desktop) */}
+        <div className="hidden sm:block text-center mb-8">
+          <h1 className="text-3xl sm:text-5xl font-bold text-[#F4C430] mb-2">{L.createFeedback}</h1>
+          <p className="text-base sm:text-xl text-white/90">{L.shareExperience}</p>
           {registeredTemple && (
             <div className="mt-4 sm:mt-6 inline-block max-w-full bg-white/95 px-4 py-3 sm:px-8 sm:py-6 rounded-2xl shadow-2xl border-2 border-[#F4C430]">
               <div className="flex items-center gap-3 sm:gap-4">
@@ -675,7 +697,7 @@ if (blob.size === 0) {
         <div className="w-full max-w-2xl mx-auto bg-white/95 backdrop-blur-sm rounded-2xl shadow-2xl p-4 sm:p-8">
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="global-center">
-              <p className="text-sm text-[#721C24]">Please position your device to center the video and ensure consistent feedback recording.</p>
+              <p className="text-sm text-[#721C24]">{L.positionNote}</p>
             </div>
             {/* Temple Selection - Hidden if registered */}
             {!registeredTemple && (
@@ -704,12 +726,12 @@ if (blob.size === 0) {
 
             {/* Name */}
             <div>
-              <Label className="text-[#721C24] font-medium text-lg">Devotee Name *</Label>
+              <Label className="text-[#721C24] font-medium text-lg">{L.name} *</Label>
               <Input
                 value={formData.user_name}
                 onChange={(e) => setFormData({ ...formData, user_name: e.target.value })}
                 data-testid="devotee-name-input"
-                placeholder="Enter your name"
+                placeholder={L.namePh}
                 className="mt-2 h-12 border-2 border-[#E2E8F0] focus:border-[#721C24]"
                 required
               />
@@ -717,7 +739,7 @@ if (blob.size === 0) {
 
             {/* Mobile Number */}
             <div>
-              <Label className="text-[#721C24] font-medium text-lg">Mobile Number *</Label>
+              <Label className="text-[#721C24] font-medium text-lg">{L.mobile} *</Label>
               <Input
                 type="tel"
                 value={formData.user_mobile}
@@ -726,20 +748,20 @@ if (blob.size === 0) {
                   setFormData({ ...formData, user_mobile: value });
                 }}
                 data-testid="devotee-mobile-input"
-                placeholder="Enter 10-digit mobile number"
+                placeholder={L.mobilePh}
                 pattern="[0-9]{10}"
                 maxLength={10}
                 className="mt-2 h-12 border-2 border-[#E2E8F0] focus:border-[#721C24] text-lg tracking-wider"
                 required
               />
               <p className="text-sm text-[#4A5568] mt-1">
-                {formData.user_mobile.length}/10 digits
+                {formData.user_mobile.length}/10 {L.digits}
               </p>
             </div>
 
             {/* Select Service */}
             <div>
-              <Label className="text-[#721C24] font-medium text-lg">Select Service *</Label>
+              <Label className="text-[#721C24] font-medium text-lg">{L.selectService} *</Label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-3">
                 {services.map((service) => {
                   const serviceIcons = {
@@ -791,7 +813,7 @@ if (blob.size === 0) {
                       }`}
                     >
                       <div className="text-2xl mb-1">{icon}</div>
-                      <div className="text-sm">{service.name}</div>
+                      <div className="text-sm">{serviceName(service, lang)}</div>
                       {formData.service === service.name && (
                         <div className="absolute top-1 right-1 w-5 h-5 bg-[#F4C430] rounded-full flex items-center justify-center">
                           <svg className="w-3 h-3 text-[#721C24]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -808,7 +830,7 @@ if (blob.size === 0) {
 
             {/* Select Rating */}
             <div>
-              <Label className="text-[#721C24] font-medium text-lg">Select Rating *</Label>
+              <Label className="text-[#721C24] font-medium text-lg">{L.selectRating} *</Label>
               <div className="flex gap-2 mt-2">
                 {[1, 2, 3, 4, 5].map((star) => (
                   <button
@@ -834,7 +856,7 @@ if (blob.size === 0) {
             {/* Video Recording */}
             <div>
               <Label className="text-[#721C24] font-medium text-lg">
-                Record Video (Max 60 seconds) *
+                {L.recordVideo} *
               </Label>
               
               <div className="mt-2 border-4 border-dashed border-[#E2E8F0] rounded-xl p-6 bg-[#FDFBF7] flex flex-col items-center justify-center">
@@ -848,7 +870,7 @@ if (blob.size === 0) {
                       className="w-full bg-[#721C24] hover:bg-[#5A161C] text-white text-lg px-8 py-6"
                     >
                       <Video size={24} className="mr-2" />
-                      Start Recording
+                      {L.startRecording}
                     </Button>
                     <p className="text-sm text-[#4A5568]">
                       📹 Uses front camera on mobile/tablet
@@ -887,7 +909,7 @@ if (blob.size === 0) {
                           onClick={startRecording}
                           className="w-full mt-4 bg-[#721C24] hover:bg-[#5A161C] text-white"
                         >
-                          Try Again
+                          {L.tryAgain}
                         </Button>
                       </div>
                     )}
@@ -919,7 +941,7 @@ if (blob.size === 0) {
                           {recordingTime}s / 60s
                         </span>
                         <span className={`text-sm font-semibold px-2 py-1 rounded ${faceDetected ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                          {faceDetectionSupported ? (faceDetected ? 'Face detected' : 'Face not detected') : 'Face detection not supported'}
+                          {faceDetectionSupported ? (faceDetected ? L.faceOk : L.faceNo) : L.faceNa}
                         </span>
                       </div>
                       <Button
@@ -928,7 +950,7 @@ if (blob.size === 0) {
                         data-testid="stop-recording-button"
                         className="bg-red-600 hover:bg-red-700 text-white"
                       >
-                        Stop Recording
+                        {L.stopRecording}
                       </Button>
                     </div>
                   </div>
@@ -954,7 +976,7 @@ if (blob.size === 0) {
                         className="flex-1 border-2 border-[#721C24] text-[#721C24] hover:bg-[#721C24] hover:text-white"
                       >
                         <X size={20} className="mr-2" />
-                        Clear Video
+                        {L.clearVideo}
                       </Button>
                       <Button
                         type="button"
@@ -962,7 +984,7 @@ if (blob.size === 0) {
                         className="flex-1 bg-[#F4C430] hover:bg-[#D4A825] text-[#721C24]"
                       >
                         <Video size={20} className="mr-2" />
-                        Re-record
+                        {L.reRecord}
                       </Button>
                     </div>
                   </div>
@@ -973,20 +995,20 @@ if (blob.size === 0) {
             {/* Message (Optional) */}
             <div>
               <Label className="text-[#721C24] font-medium text-lg">
-                Additional Message (Optional)
+                {L.extraMessage}
               </Label>
               <Textarea
                 value={formData.message}
                 onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                 data-testid="feedback-message-textarea"
-                placeholder="Share more details about your experience..."
+                placeholder={L.extraMessagePh}
                 rows={4}
                 className="mt-2 border-2 border-[#E2E8F0] focus:border-[#721C24]"
               />
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex gap-4 pt-4">
+            {/* Action Buttons: stick to the bottom of the screen */}
+            <div className="sticky bottom-0 z-20 -mx-4 sm:-mx-8 flex gap-4 border-t border-[#E8D5B7] bg-white/95 px-4 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.15)] backdrop-blur sm:px-8 sm:rounded-b-2xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
               <Button
                 type="button"
                 onClick={clearForm}
@@ -994,7 +1016,7 @@ if (blob.size === 0) {
                 variant="outline"
                 className="flex-1 h-14 border-2 border-[#721C24] text-[#721C24] hover:bg-[#721C24] hover:text-white text-lg"
               >
-                Clear
+                {L.clear}
               </Button>
               <Button
                 type="submit"
@@ -1002,7 +1024,7 @@ if (blob.size === 0) {
                 data-testid="submit-feedback-button"
                 className="flex-1 h-14 bg-[#721C24] hover:bg-[#5A161C] text-white text-lg"
               >
-                {submitting ? 'Submitting...' : 'Submit Feedback'}
+                {submitting ? L.submitting : L.submit}
               </Button>
             </div>
           </form>

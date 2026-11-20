@@ -2079,7 +2079,7 @@ async def get_services():
         return cached
 
     services = execute_query(
-        "SELECT id, name, display_order, created_at, category FROM services WHERE is_active = 1 ORDER BY display_order",
+        "SELECT * FROM services WHERE is_active = 1 ORDER BY display_order",
         fetch_all=True,
     )
     response = [
@@ -2088,6 +2088,8 @@ async def get_services():
             "name": s['name'],
             "order": s['display_order'],
             "category": s.get('category') or SERVICE_DEFAULT_CATEGORY,
+            "name_te": s.get('name_te') or _SERVICE_TR.get(s['name'], ('', ''))[0],
+            "name_hi": s.get('name_hi') or _SERVICE_TR.get(s['name'], ('', ''))[1],
             "created_at": s['created_at'].isoformat() if s['created_at'] else None
         }
         for s in services
@@ -2102,7 +2104,8 @@ def _clean_category(raw) -> str:
 
 
 @app.post("/api/services")
-async def create_service(name: str = Query(...), category: Optional[str] = Query(None), current_admin = Depends(get_current_admin)):
+async def create_service(name: str = Query(...), category: Optional[str] = Query(None), name_te: Optional[str] = Query(None),
+                         name_hi: Optional[str] = Query(None), current_admin = Depends(get_current_admin)):
     """Create a new service (with its category)"""
     # Get max order
     max_order = execute_query("SELECT MAX(display_order) as max_order FROM services", fetch_one=True)
@@ -2111,9 +2114,11 @@ async def create_service(name: str = Query(...), category: Optional[str] = Query
     service_id = str(uuid.uuid4())
     cat = _clean_category(category)
 
+    te = " ".join((name_te or "").split())[:100] or None
+    hi = " ".join((name_hi or "").split())[:100] or None
     execute_query(
-        "INSERT INTO services (id, name, display_order, category) VALUES (?, ?, ?, ?)",
-        (service_id, name, order, cat)
+        "INSERT INTO services (id, name, display_order, category, name_te, name_hi) VALUES (?, ?, ?, ?, ?, ?)",
+        (service_id, name, order, cat, te, hi)
     )
     _invalidate_service_categories()
 
@@ -2122,25 +2127,30 @@ async def create_service(name: str = Query(...), category: Optional[str] = Query
         "name": name,
         "order": order,
         "category": cat,
+        "name_te": te or '',
+        "name_hi": hi or '',
     }
 
 
 @app.put("/api/services/{service_id}")
 async def update_service(service_id: str, payload: dict = Body(...), current_admin = Depends(get_current_admin)):
     """Rename a service and / or change its category."""
-    row = execute_query("SELECT id, name FROM services WHERE id = ?", (service_id,), fetch_one=True)
+    row = execute_query("SELECT * FROM services WHERE id = ?", (service_id,), fetch_one=True)
     if not row:
         raise HTTPException(status_code=404, detail="Service not found")
     name = " ".join(str(payload.get('name') or row['name']).split())[:100]
     if not name:
         raise HTTPException(status_code=400, detail="Service name is required")
     cat = _clean_category(payload.get('category'))
-    execute_query("UPDATE services SET name = ?, category = ? WHERE id = ?", (name, cat, service_id))
+    # Telugu / Hindi names are kept when the caller does not send them
+    te = " ".join(str(payload['name_te'] or '').split())[:100] or None if 'name_te' in payload else row.get('name_te')
+    hi = " ".join(str(payload['name_hi'] or '').split())[:100] or None if 'name_hi' in payload else row.get('name_hi')
+    execute_query("UPDATE services SET name = ?, category = ?, name_te = ?, name_hi = ? WHERE id = ?", (name, cat, te, hi, service_id))
     if name != row['name']:
         # keep old feedback linked to the renamed service
         execute_query("UPDATE feedback SET service = ? WHERE service = ?", (name, row['name']))
     _invalidate_service_categories()
-    return {"id": service_id, "name": name, "category": cat}
+    return {"id": service_id, "name": name, "category": cat, "name_te": te or '', "name_hi": hi or ''}
 
 @app.delete("/api/services/{service_id}")
 async def delete_service(service_id: str, current_admin = Depends(get_current_admin)):
@@ -3218,6 +3228,18 @@ DEFAULT_QUESTIONS = [
     ("Overall satisfaction", "Overall satisfaction?", "మొత్తం మీద మీ సంతృప్తి?", "कुल मिलाकर आपकी संतुष्टि?", "STARS"),
 ]
 
+SERVICE_TRANSLATIONS = [
+    ("Other", "ఇతర", "अन्य"), ("Seva", "సేవ", "सेवा"), ("Darshan", "దర్శనం", "दर्शन"),
+    ("Annadhanam", "అన్నదానం", "अन्नदान"), ("Annadanam", "అన్నదానం", "अन्नदान"), ("Prasadam", "ప్రసాదం", "प्रसाद"),
+    ("Pooja", "పూజ", "पूजा"), ("Donation", "విరాళం", "दान"), ("Accommodation", "వసతి", "आवास"),
+    ("Ticket", "టికెట్", "टिकट"), ("Laddu", "లడ్డు", "लड्डू"), ("Annaprasana", "అన్నప్రాశన", "अन्नप्राशन"),
+    ("General", "సాధారణం", "सामान्य"), ("Archana", "అర్చన", "अर्चना"), ("Abhishekam", "అభిషేకం", "अभिषेक"),
+    ("Kalyanam", "కళ్యాణం", "कल्याणम"), ("Homam", "హోమం", "होम"), ("Parking", "పార్కింగ్", "पार्किंग"),
+    ("Queue", "క్యూ", "कतार"), ("Flowers", "పూలు", "फूल"),
+]
+
+_SERVICE_TR = {name: (te, hi) for name, te, hi in SERVICE_TRANSLATIONS}
+
 
 def ensure_questions_schema():
     """Create the question / answer tables and seed the default questions (safe when several workers race)."""
@@ -3267,6 +3289,12 @@ def ensure_questions_schema():
             ALTER TABLE feedback ADD language NVARCHAR(5) NULL;
         END
         """,
+        """
+        IF COL_LENGTH('services', 'name_te') IS NULL
+        BEGIN
+            ALTER TABLE services ADD name_te NVARCHAR(100) NULL, name_hi NVARCHAR(100) NULL;
+        END
+        """,
     ]
     for query in statements:
         try:
@@ -3276,6 +3304,15 @@ def ensure_questions_schema():
                 logger.info('Question schema already created by another worker')
             else:
                 logger.error('Question schema setup failed: %s', exc.detail)
+    try:
+        # Telugu / Hindi names for the usual services (only where none is set yet)
+        for name, te, hi in SERVICE_TRANSLATIONS:
+            execute_query(
+                "UPDATE services SET name_te = COALESCE(name_te, ?), name_hi = COALESCE(name_hi, ?) WHERE name = ? AND (name_te IS NULL OR name_hi IS NULL)",
+                (te, hi, name),
+            )
+    except HTTPException as exc:
+        logger.error('Service translations failed: %s', exc.detail)
     try:
         row = execute_query("SELECT COUNT(*) AS n FROM feedback_questions", fetch_one=True)
         if row and not row['n']:

@@ -9,6 +9,14 @@ export const ANSWERS = ['EXCELLENT', 'GOOD', 'AVERAGE', 'POOR'];
 
 const T = {
   en: {
+    createFeedback: 'Video Feedback', shareExperience: 'Speak and record your experience',
+    positionNote: 'Keep your face in the centre of the camera while recording.',
+    selectService: 'Select Service', selectRating: 'Select Rating', recordVideo: 'Record Video (max 60 seconds)',
+    startRecording: 'Start Recording', stopRecording: 'Stop Recording', clearVideo: 'Clear Video', reRecord: 'Re-record', tryAgain: 'Try Again',
+    extraMessage: 'Additional Message (optional)', extraMessagePh: 'Share more details about your experience…',
+    digits: 'digits', faceOk: 'Face detected', faceNo: 'Face not detected', faceNa: 'Face detection not supported',
+    fillAll: 'Please fill all required fields', needVideo: 'Please record a video',
+    thankYou: 'Thank you!', submitted: 'Your feedback has been submitted', yourId: 'Your Feedback ID', newFeedback: 'Give another feedback',
     templeFeedback: 'TEMPLE FEEDBACK',
     matters: 'Your Feedback Matters',
     thanks: 'Thank you for visiting our temple',
@@ -43,6 +51,14 @@ const T = {
     noQuestions: 'No questions are set up yet. Please use Video Feedback.',
   },
   te: {
+    createFeedback: 'వీడియో అభిప్రాయం', shareExperience: 'మాట్లాడి మీ అనుభవాన్ని రికార్డ్ చేయండి',
+    positionNote: 'రికార్డ్ చేసేటప్పుడు మీ ముఖం కెమెరా మధ్యలో ఉండేలా చూడండి.',
+    selectService: 'సేవను ఎంచుకోండి', selectRating: 'రేటింగ్ ఇవ్వండి', recordVideo: 'వీడియో రికార్డ్ చేయండి (గరిష్టంగా 60 సెకన్లు)',
+    startRecording: 'రికార్డింగ్ ప్రారంభించండి', stopRecording: 'రికార్డింగ్ ఆపండి', clearVideo: 'వీడియో తొలగించు', reRecord: 'మళ్ళీ రికార్డ్', tryAgain: 'మళ్ళీ ప్రయత్నించండి',
+    extraMessage: 'అదనపు సందేశం (ఐచ్ఛికం)', extraMessagePh: 'మీ అనుభవం గురించి మరిన్ని వివరాలు…',
+    digits: 'అంకెలు', faceOk: 'ముఖం కనిపిస్తోంది', faceNo: 'ముఖం కనిపించడం లేదు', faceNa: 'ముఖ గుర్తింపు అందుబాటులో లేదు',
+    fillAll: 'దయచేసి అవసరమైన అన్ని వివరాలు నింపండి', needVideo: 'దయచేసి వీడియో రికార్డ్ చేయండి',
+    thankYou: 'ధన్యవాదాలు!', submitted: 'మీ అభిప్రాయం సమర్పించబడింది', yourId: 'మీ అభిప్రాయ ID', newFeedback: 'మరో అభిప్రాయం ఇవ్వండి',
     templeFeedback: 'ఆలయ అభిప్రాయం',
     matters: 'మీ అభిప్రాయం మాకు ముఖ్యం',
     thanks: 'మా ఆలయాన్ని సందర్శించినందుకు ధన్యవాదాలు',
@@ -77,6 +93,14 @@ const T = {
     noQuestions: 'ఇంకా ప్రశ్నలు సెట్ చేయలేదు. దయచేసి వీడియో అభిప్రాయం ఉపయోగించండి.',
   },
   hi: {
+    createFeedback: 'वीडियो प्रतिक्रिया', shareExperience: 'बोलकर अपना अनुभव रिकॉर्ड करें',
+    positionNote: 'रिकॉर्ड करते समय अपना चेहरा कैमरे के बीच में रखें।',
+    selectService: 'सेवा चुनें', selectRating: 'रेटिंग दें', recordVideo: 'वीडियो रिकॉर्ड करें (अधिकतम 60 सेकंड)',
+    startRecording: 'रिकॉर्डिंग शुरू करें', stopRecording: 'रिकॉर्डिंग रोकें', clearVideo: 'वीडियो हटाएँ', reRecord: 'फिर से रिकॉर्ड', tryAgain: 'फिर से कोशिश करें',
+    extraMessage: 'अतिरिक्त संदेश (वैकल्पिक)', extraMessagePh: 'अपने अनुभव के बारे में और बताएं…',
+    digits: 'अंक', faceOk: 'चेहरा दिख रहा है', faceNo: 'चेहरा नहीं दिख रहा', faceNa: 'चेहरा पहचान उपलब्ध नहीं',
+    fillAll: 'कृपया सभी आवश्यक जानकारी भरें', needVideo: 'कृपया वीडियो रिकॉर्ड करें',
+    thankYou: 'धन्यवाद!', submitted: 'आपकी प्रतिक्रिया भेज दी गई है', yourId: 'आपकी प्रतिक्रिया ID', newFeedback: 'एक और प्रतिक्रिया दें',
     templeFeedback: 'मंदिर प्रतिक्रिया',
     matters: 'आपकी प्रतिक्रिया महत्वपूर्ण है',
     thanks: 'हमारे मंदिर आने के लिए धन्यवाद',
@@ -113,6 +137,9 @@ const T = {
 };
 
 export const t = (lang) => T[lang] || T.en;
+
+/** Service name in the chosen language (falls back to the English name). */
+export const serviceName = (sv, lang) => (lang === 'te' && sv?.name_te) || (lang === 'hi' && sv?.name_hi) || sv?.name || '';
 
 /** Question text in the chosen language (falls back to English). */
 export const questionText = (q, lang) => (lang === 'te' && q.question_te) || (lang === 'hi' && q.question_hi) || q.question_en;
