@@ -12,6 +12,9 @@ import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { useKioskBusy } from '../components/KioskLayout';
 import { createWatermarkStream } from '../utils/watermarkRecorder';
+import FeedbackMethodChooser from '../components/FeedbackMethodChooser';
+import ManualFeedbackForm from '../components/ManualFeedbackForm';
+import { t as tr } from '../utils/feedbackI18n';
 
 const PublicFeedbackSubmit = () => {
   const navigate = useNavigate();
@@ -42,6 +45,15 @@ const PublicFeedbackSubmit = () => {
   const [faceDetected, setFaceDetected] = useState(false);
   const [faceDetectionSupported, setFaceDetectionSupported] = useState(true);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  // First screen: Video Feedback or Manual Feedback (touch-screen questions), in Telugu / English / Hindi.
+  const [method, setMethod] = useState(null);
+  const [lang, setLangState] = useState(() => {
+    try { return localStorage.getItem('feedback_lang') || 'te'; } catch { return 'te'; }
+  });
+  const setLang = (code) => {
+    setLangState(code);
+    try { localStorage.setItem('feedback_lang', code); } catch { /* private mode */ }
+  };
 
   // Recording, uploading and watching the preview all happen without touching the screen.
   useKioskBusy(isRecording || submitting || previewPlaying);
@@ -371,6 +383,7 @@ if (blob.size === 0) {
     setSubmissionSuccess(false);
     setShowSimpleSuccess(false);
     setComplaintId('');
+    setMethod(null);
   };
 
   const handleBackToDisplay = () => {
@@ -602,7 +615,39 @@ if (blob.size === 0) {
       >
         <div className="absolute inset-0 bg-black/50"></div>
       
+      {method === null && (
+        <FeedbackMethodChooser temple={registeredTemple} lang={lang} onLang={setLang} onPick={setMethod} />
+      )}
+      {method === 'manual' && (
+        <ManualFeedbackForm
+          temple={registeredTemple || temples.find((x) => String(x.id) === String(formData.temple_id))}
+          services={services}
+          lang={lang}
+          onLang={setLang}
+          onBack={() => setMethod(null)}
+          onDone={(id) => {
+            setComplaintId(id);
+            setSubmissionSuccess(true);
+            if (!isQrVisit) setTimeout(() => setShowSimpleSuccess(true), 1000);
+          }}
+        />
+      )}
+      {method === 'video' && (
       <div className="relative z-10 container mx-auto px-4 py-8 page-container">
+        <button
+          type="button"
+          onClick={() => {
+            stopRecording();
+            clearVideo();
+            videoStreamRef.current?.getTracks().forEach((track) => track.stop());
+            videoStreamRef.current = null;
+            setMethod(null);
+          }}
+          data-testid="video-back"
+          className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/95 px-4 py-2.5 font-bold text-[#721C24] shadow-lg"
+        >
+          ← {tr(lang).back}
+        </button>
         {/* Header */}
         <div className="text-center mb-8">
           <h1 className="text-3xl sm:text-5xl font-bold text-[#F4C430] mb-2">Create Feedback</h1>
@@ -963,6 +1008,7 @@ if (blob.size === 0) {
           </form>
         </div>
       </div>
+      )}
       </div>
       
       <Footer />

@@ -442,6 +442,7 @@ def serialize_feedback_item(feedback_item: dict) -> dict:
         "officer_notes": feedback_item.get('officer_notes') or feedback_item.get('resolution_notes'),
         "created_at": feedback_item['created_at'].isoformat() if feedback_item['created_at'] else None,
         "resolved_at": feedback_item['resolved_at'].isoformat() if feedback_item['resolved_at'] else None,
+        "feedback_type": feedback_item.get('feedback_type') or 'VIDEO',
     }
 
 
@@ -2191,7 +2192,7 @@ def _query_feedback(
         SELECT id, complaint_id, temple_id, temple_name, user_name, user_mobile,
                service, rating, message, COALESCE(video_url, video_path) AS video_url,
                video_path, status, officer_id, officer_name, resolution_notes,
-               officer_notes, created_at, resolved_at
+               officer_notes, created_at, resolved_at, feedback_type
         FROM feedback
         WHERE 1=1
     """
@@ -2258,7 +2259,7 @@ async def get_display_live_feed(limit: int = Query(12, ge=1, le=50)):
             id, complaint_id, temple_id, temple_name, user_name, user_mobile,
             service, rating, message, COALESCE(video_url, video_path) AS video_url,
             video_path, status, officer_id, officer_name, resolution_notes,
-            officer_notes, created_at, resolved_at
+            officer_notes, created_at, resolved_at, feedback_type
         FROM feedback
         ORDER BY created_at DESC
         """,
@@ -2373,6 +2374,10 @@ async def delete_feedback(feedback_id: str, current_superadmin = Depends(get_cur
             video_rel = None
 
     execute_query("DELETE FROM whatsapp_logs WHERE feedback_id = ?", (feedback_id,))
+    try:
+        execute_query("DELETE FROM feedback_answers WHERE feedback_id = ?", (feedback_id,))
+    except HTTPException:
+        pass  # answers table not created yet
     execute_query("DELETE FROM feedback WHERE id = ?", (feedback_id,))
 
     video_removed = False
@@ -3193,6 +3198,422 @@ async def update_kiosk_settings(payload: KioskSettings, current_superadmin = Dep
 # STARTUP
 # =====================================================
 
+# =====================================================
+# MANUAL FEEDBACK: questions (Telugu / English / Hindi), answers and analytics
+# =====================================================
+# A devotee chooses Video Feedback (existing) or Manual Feedback: touch-screen questions answered
+# Excellent / Good / Average / Poor (CHOICE) or 1-5 stars (STARS). Every answer is stored on its own row so
+# each question gets its own percentages: answer % = answers with that option / all answers to that question x 100.
+
+CHOICE_ANSWERS = ["EXCELLENT", "GOOD", "AVERAGE", "POOR"]
+CHOICE_TO_STARS = {"EXCELLENT": 5, "GOOD": 4, "AVERAGE": 3, "POOR": 1}
+QUESTION_TYPES = ("CHOICE", "STARS")
+DEFAULT_QUESTIONS = [
+    ("Darshan experience", "How was your Darshan experience?", "మీ దర్శన అనుభవం ఎలా ఉంది?", "आपका दर्शन अनुभव कैसा रहा?", "CHOICE"),
+    ("Temple cleanliness", "Temple cleanliness?", "ఆలయ పరిశుభ్రత ఎలా ఉంది?", "मंदिर की स्वच्छता कैसी थी?", "CHOICE"),
+    ("Queue management", "Queue management?", "క్యూ నిర్వహణ ఎలా ఉంది?", "कतार प्रबंधन कैसा था?", "CHOICE"),
+    ("Staff behaviour", "Staff behaviour?", "సిబ్బంది ప్రవర్తన ఎలా ఉంది?", "कर्मचारियों का व्यवहार कैसा था?", "CHOICE"),
+    ("Drinking water", "Drinking water facility?", "త్రాగునీటి సౌకర్యం ఎలా ఉంది?", "पीने के पानी की सुविधा कैसी थी?", "CHOICE"),
+    ("Parking facility", "Parking facility?", "పార్కింగ్ సౌకర్యం ఎలా ఉంది?", "पार्किंग सुविधा कैसी थी?", "CHOICE"),
+    ("Overall satisfaction", "Overall satisfaction?", "మొత్తం మీద మీ సంతృప్తి?", "कुल मिलाकर आपकी संतुष्टि?", "STARS"),
+]
+
+
+def ensure_questions_schema():
+    """Create the question / answer tables and seed the default questions (safe when several workers race)."""
+    statements = [
+        """
+        IF OBJECT_ID('feedback_questions', 'U') IS NULL
+        BEGIN
+            CREATE TABLE feedback_questions (
+                id NVARCHAR(36) NOT NULL PRIMARY KEY,
+                label NVARCHAR(100) NOT NULL,
+                question_en NVARCHAR(300) NOT NULL,
+                question_te NVARCHAR(300) NULL,
+                question_hi NVARCHAR(300) NULL,
+                answer_type NVARCHAR(10) NOT NULL DEFAULT 'CHOICE',
+                temple_id NVARCHAR(36) NULL,
+                display_order INT NOT NULL DEFAULT 0,
+                is_active BIT NOT NULL DEFAULT 1,
+                created_at DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+            );
+        END
+        """,
+        """
+        IF OBJECT_ID('feedback_answers', 'U') IS NULL
+        BEGIN
+            CREATE TABLE feedback_answers (
+                id NVARCHAR(36) NOT NULL PRIMARY KEY,
+                feedback_id NVARCHAR(36) NOT NULL,
+                question_id NVARCHAR(36) NOT NULL,
+                temple_id NVARCHAR(36) NULL,
+                answer_type NVARCHAR(10) NOT NULL,
+                answer NVARCHAR(20) NOT NULL,
+                created_at DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+            );
+            CREATE INDEX IX_feedback_answers_feedback ON feedback_answers (feedback_id);
+            CREATE INDEX IX_feedback_answers_temple_date ON feedback_answers (temple_id, created_at);
+        END
+        """,
+        """
+        IF COL_LENGTH('feedback', 'feedback_type') IS NULL
+        BEGIN
+            ALTER TABLE feedback ADD feedback_type NVARCHAR(10) NULL;
+        END
+        """,
+        """
+        IF COL_LENGTH('feedback', 'language') IS NULL
+        BEGIN
+            ALTER TABLE feedback ADD language NVARCHAR(5) NULL;
+        END
+        """,
+    ]
+    for query in statements:
+        try:
+            execute_query(query)
+        except HTTPException as exc:
+            if any(code in str(exc.detail) for code in ('2714', '2627', '2705', '1913')):
+                logger.info('Question schema already created by another worker')
+            else:
+                logger.error('Question schema setup failed: %s', exc.detail)
+    try:
+        row = execute_query("SELECT COUNT(*) AS n FROM feedback_questions", fetch_one=True)
+        if row and not row['n']:
+            for order, (label, en, te, hi, kind) in enumerate(DEFAULT_QUESTIONS, start=1):
+                execute_query(
+                    """INSERT INTO feedback_questions (id, label, question_en, question_te, question_hi, answer_type, display_order)
+                       SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM feedback_questions WHERE label = ?)""",
+                    (str(uuid.uuid4()), label, en, te, hi, kind, order, label),
+                )
+    except HTTPException as exc:
+        logger.error('Seeding default questions failed: %s', exc.detail)
+
+
+def _token_payload(authorization: Optional[str]) -> dict:
+    if not authorization:
+        return {}
+    try:
+        return jwt.decode(authorization.replace("Bearer ", ""), SECRET_KEY, algorithms=[ALGORITHM]) or {}
+    except JWTError:
+        return {}
+
+
+def _question_out(q: dict) -> dict:
+    return {
+        "id": str(q['id']),
+        "label": q['label'],
+        "question_en": q['question_en'],
+        "question_te": q.get('question_te') or '',
+        "question_hi": q.get('question_hi') or '',
+        "answer_type": q['answer_type'],
+        "temple_id": str(q['temple_id']).lower() if q.get('temple_id') else None,
+        "order": q['display_order'],
+        "is_active": bool(q['is_active']),
+    }
+
+
+def _active_questions_for(temple_id: Optional[str]) -> List[dict]:
+    """Questions a devotee at this temple answers: all-temple questions plus this temple's own."""
+    rows = execute_query(
+        """SELECT * FROM feedback_questions
+           WHERE is_active = 1 AND (temple_id IS NULL OR LOWER(temple_id) = LOWER(?))
+           ORDER BY display_order, created_at""",
+        (temple_id or '',),
+        fetch_all=True,
+    ) or []
+    return [_question_out(q) for q in rows]
+
+
+@app.get("/api/feedback-questions")
+async def list_feedback_questions(temple_id: Optional[str] = None, manage: bool = False, authorization: str = Header(None)):
+    """Kiosk / phone: active questions for the temple. manage=true (admin): every question incl. switched off."""
+    if not manage:
+        return _active_questions_for(temple_id)
+    payload = _token_payload(authorization)
+    if payload.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    scope = admin_scope_from_header(authorization)
+    if scope:
+        rows = execute_query(
+            "SELECT * FROM feedback_questions WHERE temple_id IS NULL OR LOWER(temple_id) = ? ORDER BY display_order, created_at",
+            (scope,), fetch_all=True,
+        ) or []
+    else:
+        rows = execute_query("SELECT * FROM feedback_questions ORDER BY display_order, created_at", fetch_all=True) or []
+    used = {str(r['question_id']): r['n'] for r in (execute_query(
+        "SELECT question_id, COUNT(*) AS n FROM feedback_answers GROUP BY question_id", fetch_all=True) or [])}
+    out = []
+    for q in rows:
+        item = _question_out(q)
+        item["answers"] = used.get(item["id"], 0)
+        item["can_edit"] = (not scope) or (item["temple_id"] == scope)
+        out.append(item)
+    return out
+
+
+class FeedbackQuestionIn(BaseModel):
+    label: Optional[str] = None
+    question_en: str = Field(..., min_length=2, max_length=300)
+    question_te: Optional[str] = Field(None, max_length=300)
+    question_hi: Optional[str] = Field(None, max_length=300)
+    answer_type: str = "CHOICE"
+    temple_id: Optional[str] = None
+    is_active: bool = True
+
+
+def _check_question_scope(authorization: Optional[str], temple_id: Optional[str]):
+    """An admin limited to one temple can only add / change that temple's own questions."""
+    scope = admin_scope_from_header(authorization)
+    if scope and (not temple_id or str(temple_id).strip().lower() != scope):
+        raise HTTPException(status_code=403, detail="You can add or change questions only for your temple. All-temple questions are managed by the Super Admin.")
+
+
+def _clean_question(payload: FeedbackQuestionIn):
+    kind = (payload.answer_type or "CHOICE").upper()
+    if kind not in QUESTION_TYPES:
+        raise HTTPException(status_code=400, detail="Answer type must be CHOICE or STARS")
+    en = " ".join(payload.question_en.split())
+    label = " ".join((payload.label or "").split())[:100] or en.rstrip("?")[:100]
+    temple = str(payload.temple_id).strip().lower() if payload.temple_id else None
+    return label, en, (payload.question_te or "").strip() or None, (payload.question_hi or "").strip() or None, kind, temple
+
+
+@app.post("/api/feedback-questions")
+async def create_feedback_question(payload: FeedbackQuestionIn, current_admin=Depends(get_current_admin), authorization: str = Header(None)):
+    label, en, te, hi, kind, temple = _clean_question(payload)
+    _check_question_scope(authorization, temple)
+    row = execute_query("SELECT MAX(display_order) AS m FROM feedback_questions", fetch_one=True)
+    qid = str(uuid.uuid4())
+    execute_query(
+        """INSERT INTO feedback_questions (id, label, question_en, question_te, question_hi, answer_type, temple_id, display_order, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (qid, label, en, te, hi, kind, temple, ((row or {}).get('m') or 0) + 1, 1 if payload.is_active else 0),
+    )
+    return _question_out(execute_query("SELECT * FROM feedback_questions WHERE id = ?", (qid,), fetch_one=True))
+
+
+@app.put("/api/feedback-questions/order")
+async def order_feedback_questions(payload: dict = Body(...), current_admin=Depends(get_current_admin), authorization: str = Header(None)):
+    if admin_scope_from_header(authorization):
+        raise HTTPException(status_code=403, detail="Only the Super Admin can change the question order")
+    ids = [str(i) for i in (payload.get("ids") or [])][:200]
+    for pos, qid in enumerate(ids, start=1):
+        execute_query("UPDATE feedback_questions SET display_order = ? WHERE id = ?", (pos, qid))
+    return {"ok": True}
+
+
+@app.put("/api/feedback-questions/{question_id}")
+async def update_feedback_question(question_id: str, payload: FeedbackQuestionIn, current_admin=Depends(get_current_admin), authorization: str = Header(None)):
+    old = execute_query("SELECT * FROM feedback_questions WHERE id = ?", (question_id,), fetch_one=True)
+    if not old:
+        raise HTTPException(status_code=404, detail="Question not found")
+    _check_question_scope(authorization, old.get('temple_id'))
+    label, en, te, hi, kind, temple = _clean_question(payload)
+    _check_question_scope(authorization, temple)
+    used = execute_query("SELECT COUNT(*) AS n FROM feedback_answers WHERE question_id = ?", (question_id,), fetch_one=True)
+    if used and used['n'] and kind != old['answer_type']:
+        raise HTTPException(status_code=400, detail="This question already has answers, so its answer type cannot change. Add a new question instead.")
+    execute_query(
+        """UPDATE feedback_questions SET label = ?, question_en = ?, question_te = ?, question_hi = ?, answer_type = ?, temple_id = ?, is_active = ?
+           WHERE id = ?""",
+        (label, en, te, hi, kind, temple, 1 if payload.is_active else 0, question_id),
+    )
+    return _question_out(execute_query("SELECT * FROM feedback_questions WHERE id = ?", (question_id,), fetch_one=True))
+
+
+@app.delete("/api/feedback-questions/{question_id}")
+async def delete_feedback_question(question_id: str, current_admin=Depends(get_current_admin), authorization: str = Header(None)):
+    old = execute_query("SELECT * FROM feedback_questions WHERE id = ?", (question_id,), fetch_one=True)
+    if not old:
+        raise HTTPException(status_code=404, detail="Question not found")
+    _check_question_scope(authorization, old.get('temple_id'))
+    used = execute_query("SELECT COUNT(*) AS n FROM feedback_answers WHERE question_id = ?", (question_id,), fetch_one=True)
+    if used and used['n']:
+        # Keep it for the reports; devotees just stop seeing it.
+        execute_query("UPDATE feedback_questions SET is_active = 0 WHERE id = ?", (question_id,))
+        return {"ok": True, "deleted": False, "message": "This question has answers, so it was switched off (kept for reports) instead of deleted."}
+    execute_query("DELETE FROM feedback_questions WHERE id = ?", (question_id,))
+    return {"ok": True, "deleted": True, "message": "Question deleted"}
+
+
+class ManualAnswerIn(BaseModel):
+    question_id: str
+    answer: str
+
+
+class ManualFeedbackCreate(BaseModel):
+    temple_id: str
+    user_name: str = Field(..., min_length=1, max_length=100)
+    user_mobile: str = Field(..., min_length=10, max_length=15)
+    service: Optional[str] = None
+    message: Optional[str] = Field(None, max_length=4000)
+    language: Optional[str] = "en"
+    answers: List[ManualAnswerIn]
+
+
+@app.post("/api/feedback/manual")
+async def create_manual_feedback(payload: ManualFeedbackCreate):
+    """Manual Feedback: touch-screen answers (no video)."""
+    temple = execute_query("SELECT id, name FROM temples WHERE id = ?", (payload.temple_id,), fetch_one=True)
+    if not temple:
+        raise HTTPException(status_code=400, detail="Temple not found")
+    questions = {q["id"]: q for q in _active_questions_for(payload.temple_id)}
+    answers = []
+    for a in payload.answers:
+        q = questions.get(str(a.question_id))
+        if not q:
+            continue
+        value = str(a.answer or "").strip().upper()
+        if q["answer_type"] == "STARS":
+            if value not in ("1", "2", "3", "4", "5"):
+                raise HTTPException(status_code=400, detail=f"Please give 1 to 5 stars for: {q['question_en']}")
+        elif value not in CHOICE_ANSWERS:
+            raise HTTPException(status_code=400, detail=f"Please choose an answer for: {q['question_en']}")
+        answers.append((q, value))
+    if not answers:
+        raise HTTPException(status_code=400, detail="Please answer at least one question")
+
+    stars = [int(v) for q, v in answers if q["answer_type"] == "STARS"]
+    if stars:
+        rating = stars[0]
+    else:
+        choice = [CHOICE_TO_STARS[v] for q, v in answers]
+        rating = max(1, min(5, round(sum(choice) / len(choice))))
+
+    feedback_id = str(uuid.uuid4())
+    complaint_id = generate_complaint_id()
+    lang = (payload.language or "en").lower()[:5]
+    service = " ".join((payload.service or "").split())[:100] or "General"
+    execute_query(
+        """INSERT INTO feedback (id, complaint_id, temple_id, temple_name, user_name, user_mobile, service, rating, message, video_url, feedback_type, language)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'MANUAL', ?)""",
+        (feedback_id, complaint_id, payload.temple_id, temple['name'], payload.user_name.strip(), payload.user_mobile.strip(),
+         service, rating, (payload.message or "").strip() or None, lang),
+    )
+    temple_key = str(payload.temple_id).lower()
+    for q, value in answers:
+        execute_query(
+            "INSERT INTO feedback_answers (id, feedback_id, question_id, temple_id, answer_type, answer) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), feedback_id, q["id"], temple_key, q["answer_type"], value),
+        )
+    execute_query(
+        "INSERT INTO whatsapp_logs (id, feedback_id, phone_number, message, status, message_type) VALUES (?, ?, ?, ?, ?, ?)",
+        (str(uuid.uuid4()), feedback_id, payload.user_mobile,
+         f"Thank you for your feedback! Your complaint ID is {complaint_id}. We will resolve it soon.", 'Sent', 'notification'),
+    )
+    return {"id": feedback_id, "complaint_id": complaint_id, "rating": rating, "message": "Feedback submitted successfully"}
+
+
+@app.get("/api/feedback/{feedback_id}/answers")
+async def get_feedback_answers(feedback_id: str, authorization: str = Header(None)):
+    """Answers of one Manual Feedback (Feedback Monitoring / Officer dashboard)."""
+    if _token_payload(authorization).get("role") not in ("admin", "superadmin", "officer"):
+        raise HTTPException(status_code=401, detail="Login required")
+    rows = execute_query(
+        """SELECT a.answer_type, a.answer, q.label, q.question_en, q.display_order
+           FROM feedback_answers a LEFT JOIN feedback_questions q ON q.id = a.question_id
+           WHERE a.feedback_id = ? ORDER BY q.display_order""",
+        (feedback_id,), fetch_all=True,
+    ) or []
+    fb = execute_query("SELECT feedback_type, language FROM feedback WHERE id = ?", (feedback_id,), fetch_one=True) or {}
+    return {
+        "feedback_type": fb.get('feedback_type') or 'VIDEO',
+        "language": fb.get('language'),
+        "answers": [
+            {"label": r['label'] or 'Question', "question": r['question_en'] or '', "answer_type": r['answer_type'], "answer": r['answer']}
+            for r in rows
+        ],
+    }
+
+
+@app.get("/api/feedback-analytics")
+async def feedback_analytics(
+    year: Optional[int] = Query(None, ge=2000, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    temple_id: Optional[str] = None,
+    current_admin=Depends(get_current_admin),
+    authorization: str = Header(None),
+):
+    """Answer counts for the Central Admin Dashboard: temple-wise, month-wise, question-wise and year-wise.
+    The page turns counts into percentages: count of an answer / all answers to that question x 100."""
+    scope = admin_scope_from_header(authorization)
+    if scope:
+        temple_id = scope
+    ist = datetime.utcnow() + timedelta(minutes=330)
+    year = year or ist.year
+
+    where, params = "", []
+    if temple_id:
+        where = "WHERE LOWER(a.temple_id) = LOWER(?)"
+        params.append(temple_id)
+    rows = execute_query(
+        f"""SELECT a.temple_id, a.question_id, a.answer_type, a.answer,
+                   YEAR(DATEADD(MINUTE, 330, a.created_at)) AS y, MONTH(DATEADD(MINUTE, 330, a.created_at)) AS m,
+                   COUNT(*) AS n, COUNT(DISTINCT a.feedback_id) AS f
+            FROM feedback_answers a {where}
+            GROUP BY a.temple_id, a.question_id, a.answer_type, a.answer,
+                     YEAR(DATEADD(MINUTE, 330, a.created_at)), MONTH(DATEADD(MINUTE, 330, a.created_at))""",
+        tuple(params) if params else None, fetch_all=True,
+    ) or []
+    fb_rows = execute_query(
+        f"""SELECT LOWER(a.temple_id) AS temple_id, YEAR(DATEADD(MINUTE, 330, a.created_at)) AS y,
+                   MONTH(DATEADD(MINUTE, 330, a.created_at)) AS m, COUNT(DISTINCT a.feedback_id) AS f
+            FROM feedback_answers a {where}
+            GROUP BY LOWER(a.temple_id), YEAR(DATEADD(MINUTE, 330, a.created_at)), MONTH(DATEADD(MINUTE, 330, a.created_at))""",
+        tuple(params) if params else None, fetch_all=True,
+    ) or []
+    temple_names = {str(t['id']).lower(): t['name'] for t in (execute_query("SELECT id, name FROM temples", fetch_all=True) or [])}
+    qrows = execute_query("SELECT id, label, answer_type, display_order, is_active FROM feedback_questions ORDER BY display_order", fetch_all=True) or []
+
+    def bucket():
+        return {"choice": {k: 0 for k in CHOICE_ANSWERS}, "stars": {str(k): 0 for k in range(1, 6)}, "feedbacks": 0}
+
+    def add(b, r):
+        if r['answer_type'] == 'STARS':
+            b["stars"][r['answer']] = b["stars"].get(r['answer'], 0) + r['n']
+        else:
+            b["choice"][r['answer']] = b["choice"].get(r['answer'], 0) + r['n']
+
+    in_period = lambda y, m: y == year and (month is None or m == month)
+    temples, questions, months, years = {}, {}, {m: bucket() for m in range(1, 13)}, {}
+    for r in rows:
+        t = str(r['temple_id'] or '').lower()
+        if in_period(r['y'], r['m']):
+            add(temples.setdefault(t, bucket()), r)
+            add(questions.setdefault(str(r['question_id']), bucket()), r)
+        if r['y'] == year:
+            add(months[r['m']], r)
+        add(years.setdefault(r['y'], bucket()), r)
+    for r in fb_rows:
+        t = r['temple_id'] or ''
+        if in_period(r['y'], r['m']):
+            temples.setdefault(t, bucket())["feedbacks"] += r['f']
+        if r['y'] == year:
+            months[r['m']]["feedbacks"] += r['f']
+        years.setdefault(r['y'], bucket())["feedbacks"] += r['f']
+
+    return {
+        "year": year,
+        "month": month,
+        "temple_id": temple_id,
+        "scoped": bool(scope),
+        "answers": CHOICE_ANSWERS,
+        "temples": sorted(
+            [{"temple_id": t, "temple_name": temple_names.get(t, "Unknown temple"), **b} for t, b in temples.items()],
+            key=lambda x: x["temple_name"],
+        ),
+        "questions": [
+            {"question_id": str(q['id']), "label": q['label'], "answer_type": q['answer_type'], "is_active": bool(q['is_active']),
+             **questions.get(str(q['id']), bucket())}
+            for q in qrows
+        ],
+        "months": [{"month": m, **b} for m, b in months.items()],
+        "years": [{"year": y, **b} for y, b in sorted(years.items())],
+        "temple_options": [] if scope else sorted(
+            [{"id": k, "name": v} for k, v in temple_names.items()], key=lambda x: x["name"]),
+    }
+
+
 @app.on_event("startup")
 async def startup():
     """Initialize on startup"""
@@ -3248,6 +3669,7 @@ async def startup():
 
         ensure_kiosk_schema()
         ensure_account_schema()
+        ensure_questions_schema()
 
         # Backfill: any existing admin without explicit permissions gets full access
         execute_query(

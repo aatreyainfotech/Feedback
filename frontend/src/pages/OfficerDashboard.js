@@ -5,10 +5,11 @@ import { Textarea } from '../components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { MessageSquare, CheckCircle, Clock, Play, Star } from 'lucide-react';
+import { MessageSquare, CheckCircle, Clock, Play, Star, ClipboardList } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import VideoWatermark from '../components/VideoWatermark';
+import ManualAnswers from '../components/ManualAnswers';
 
 const OfficerDashboard = () => {
   const [feedback, setFeedback] = useState([]);
@@ -276,6 +277,15 @@ const OfficerDashboard = () => {
                     >
                       <Play size={18} fill="white" />
                     </button>
+                  ) : item.feedback_type === 'MANUAL' ? (
+                    <button
+                      onClick={() => openFeedbackDetail(item)}
+                      data-testid={`view-answers-${item.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition-all hover:scale-105"
+                      title="View answers"
+                    >
+                      <ClipboardList size={15} /> Answers
+                    </button>
                   ) : (
                     <span className="text-sm text-gray-400">No video</span>
                   )}
@@ -340,6 +350,10 @@ const OfficerDashboard = () => {
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
+              {selectedFeedback.feedback_type === 'MANUAL' ? (
+                <ManualAnswers feedbackId={selectedFeedback.id} />
+              ) : (
+              <>
               <p className="text-xs text-gray-500">Source: {videoSrc || 'no video path found'}</p>
               {videoSrc ? (
                 <div className="bg-slate-900 rounded-lg overflow-hidden aspect-video relative">
@@ -374,6 +388,8 @@ const OfficerDashboard = () => {
                 <div className="bg-slate-900 rounded-lg overflow-hidden aspect-video flex items-center justify-center">
                   <span className="text-white">Video not available</span>
                 </div>
+              )}
+              </>
               )}
 
               <div className="grid grid-cols-2 gap-4">

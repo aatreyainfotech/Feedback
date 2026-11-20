@@ -5,11 +5,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Button } from '../components/ui/button';
-import { Star, Play, UserPlus, Trash2, AlertTriangle } from 'lucide-react';
+import { Star, Play, UserPlus, Trash2, AlertTriangle, ClipboardList } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { roleLabel, useOfficerRoles } from '../utils/officerRoles';
 import VideoWatermark from '../components/VideoWatermark';
+import ManualAnswers from '../components/ManualAnswers';
 
 // Assign / Reassign EO / Officer: the Super Admin, or an admin the Super Admin gave "Assign EO / Officer".
 const canAssignOfficer = () => {
@@ -337,6 +338,15 @@ const FeedbackMonitoring = () => {
                     >
                       <Play size={18} fill="white" />
                     </button>
+                  ) : item.feedback_type === 'MANUAL' ? (
+                    <button
+                      onClick={() => setSelectedFeedback(item)}
+                      data-testid={`view-answers-${item.id}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition-all hover:scale-105"
+                      title="View answers"
+                    >
+                      <ClipboardList size={15} /> Answers
+                    </button>
                   ) : (
                     <span className="text-sm text-gray-400">No video</span>
                   )}
@@ -424,6 +434,10 @@ const FeedbackMonitoring = () => {
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
+              {selectedFeedback.feedback_type === 'MANUAL' ? (
+                <ManualAnswers feedbackId={selectedFeedback.id} />
+              ) : (
+              <>
               <p className="text-xs text-gray-500">Source: {videoSrc || 'no video path found'}</p>
               <div className="bg-slate-900 rounded-lg overflow-hidden aspect-video relative">
                 {videoSrc ? (
@@ -459,6 +473,8 @@ const FeedbackMonitoring = () => {
                   <div className="text-center text-white p-6">Video not available</div>
                 )}
               </div>
+              </>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-sm text-[#4A5568]">Temple</p>

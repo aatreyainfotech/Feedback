@@ -1,0 +1,173 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Star, CheckCircle2, Languages } from 'lucide-react';
+import { toast } from 'sonner';
+import api from '../utils/api';
+import { ANSWERS, ANSWER_STYLE, LANGS, questionText, t } from '../utils/feedbackI18n';
+
+// Manual Feedback: devotee details, then each question answered with big touch buttons
+// (Excellent / Good / Average / Poor, or 1-5 stars), optional comments.
+export default function ManualFeedbackForm({ temple, services, lang, onLang, onBack, onDone }) {
+  const s = t(lang);
+  const [questions, setQuestions] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [form, setForm] = useState({ user_name: '', user_mobile: '', service: '', message: '' });
+  const [submitting, setSubmitting] = useState(false);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    if (!temple?.id) return;
+    api.get('/feedback-questions', { params: { temple_id: temple.id } })
+      .then((r) => setQuestions(Array.isArray(r.data) ? r.data : []))
+      .catch(() => { setQuestions([]); toast.error('Could not load the questions. Please check the internet.'); });
+  }, [temple?.id]);
+
+  const done = questions ? questions.filter((q) => answers[q.id]).length : 0;
+  const total = questions?.length || 0;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.user_name.trim()) return toast.error(s.needName);
+    if (form.user_mobile.length !== 10) return toast.error(s.needMobile);
+    if (done < total) {
+      setMissing(true);
+      const first = questions.find((q) => !answers[q.id]);
+      document.getElementById(`q-${first?.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return toast.error(s.needAnswers);
+    }
+    setSubmitting(true);
+    try {
+      const { data } = await api.post('/feedback/manual', {
+        temple_id: temple.id,
+        ...form,
+        user_name: form.user_name.trim(),
+        language: lang,
+        answers: questions.map((q) => ({ question_id: q.id, answer: String(answers[q.id]) })),
+      });
+      onDone(data.complaint_id);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to submit feedback');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const field = 'mt-2 h-14 w-full rounded-xl border-2 border-[#E2E8F0] bg-white px-4 text-lg outline-none focus:border-[#721C24]';
+
+  return (
+    <div className="relative z-10 container mx-auto px-3 py-6 sm:px-4 sm:py-8 page-container">
+      <div className="mx-auto mb-4 flex max-w-3xl flex-wrap items-center justify-between gap-2">
+        <button type="button" onClick={onBack} data-testid="manual-back" className="inline-flex items-center gap-2 rounded-full bg-white/95 px-4 py-2.5 font-bold text-[#721C24] shadow-lg">
+          <ArrowLeft className="h-5 w-5" /> {s.back}
+        </button>
+        <div className="inline-flex items-center gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/20">
+          <Languages className="ml-2 h-4 w-4 text-[#F4C430]" />
+          {LANGS.map((l) => (
+            <button key={l.code} type="button" onClick={() => onLang(l.code)}
+              className={`rounded-full px-3 py-1.5 text-sm font-bold ${lang === l.code ? 'bg-[#F4C430] text-[#721C24]' : 'text-white'}`}>{l.label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mx-auto mb-5 max-w-3xl text-center">
+        <h1 className="text-3xl sm:text-5xl font-extrabold text-[#F4C430]">{s.manual}</h1>
+        <p className="mt-1 text-base sm:text-xl text-white/90">{temple?.name}</p>
+      </div>
+
+      <form onSubmit={submit} className="mx-auto max-w-3xl space-y-4">
+        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-lg font-semibold text-[#721C24]">{s.name} *</span>
+              <input data-testid="manual-name" className={field} value={form.user_name} placeholder={s.namePh}
+                onChange={(e) => setForm({ ...form, user_name: e.target.value })} />
+            </label>
+            <label className="block">
+              <span className="text-lg font-semibold text-[#721C24]">{s.mobile} *</span>
+              <input data-testid="manual-mobile" type="tel" inputMode="numeric" className={`${field} tracking-wider`} value={form.user_mobile} placeholder={s.mobilePh}
+                onChange={(e) => setForm({ ...form, user_mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })} />
+            </label>
+          </div>
+          {services?.length > 0 && (
+            <div className="mt-4">
+              <span className="text-lg font-semibold text-[#721C24]">{s.service} <span className="text-sm font-normal text-[#4A5568]">{s.serviceOptional}</span></span>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {services.map((sv) => (
+                  <button key={sv.id} type="button" onClick={() => setForm({ ...form, service: form.service === sv.name ? '' : sv.name })}
+                    className={`rounded-full border-2 px-4 py-2 text-base font-semibold transition ${form.service === sv.name ? 'border-[#721C24] bg-[#721C24] text-white' : 'border-[#E8D5B7] bg-white text-[#721C24]'}`}>
+                    {sv.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <p className="text-xl font-extrabold text-[#721C24]">{s.questions}</p>
+            {total > 0 && <span className="rounded-full bg-[#FDF2E9] px-3 py-1 text-sm font-bold text-[#721C24]">{done}/{total} {s.answered}</span>}
+          </div>
+          {total > 0 && (
+            <div className="mb-4 h-2 overflow-hidden rounded-full bg-[#F1E4D3]">
+              <div className="h-full rounded-full bg-gradient-to-r from-[#F4C430] to-[#721C24] transition-all" style={{ width: `${(done / total) * 100}%` }} />
+            </div>
+          )}
+          {questions === null && <p className="py-6 text-center text-[#4A5568]">Loading…</p>}
+          {questions?.length === 0 && <p className="py-6 text-center text-[#4A5568]">{s.noQuestions}</p>}
+          <div className="space-y-4">
+            {(questions || []).map((q, i) => {
+              const value = answers[q.id];
+              const warn = missing && !value;
+              return (
+                <div key={q.id} id={`q-${q.id}`} className={`rounded-2xl border-2 p-3 sm:p-4 transition ${warn ? 'border-red-300 bg-red-50/60' : value ? 'border-emerald-200 bg-emerald-50/40' : 'border-[#F0E3D2] bg-[#FFFCF7]'}`}>
+                  <p className="flex items-start gap-2 text-lg sm:text-xl font-bold text-slate-800">
+                    <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${value ? 'bg-emerald-600 text-white' : 'bg-[#721C24] text-white'}`}>
+                      {value ? <CheckCircle2 className="h-4 w-4" /> : i + 1}
+                    </span>
+                    {questionText(q, lang)}
+                  </p>
+                  {q.answer_type === 'STARS' ? (
+                    <div className="mt-3 flex items-center gap-1 sm:gap-2">
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button key={n} type="button" data-testid={`q${i}-star-${n}`} onClick={() => setAnswers({ ...answers, [q.id]: n })} className="transition-transform active:scale-90 hover:scale-110" aria-label={`${n} ${s.stars}`}>
+                          <Star className={`h-11 w-11 sm:h-14 sm:w-14 ${value >= n ? 'fill-[#F4C430] text-[#F4C430]' : 'text-gray-300'}`} />
+                        </button>
+                      ))}
+                      {value ? <span className="ml-2 text-lg font-extrabold text-[#721C24]">{value}/5</span> : null}
+                    </div>
+                  ) : (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {ANSWERS.map((a) => {
+                        const st = ANSWER_STYLE[a];
+                        const on = value === a;
+                        return (
+                          <button key={a} type="button" data-testid={`q${i}-${a}`} onClick={() => setAnswers({ ...answers, [q.id]: a })}
+                            className={`flex min-h-[60px] items-center justify-center gap-2 rounded-xl border-2 px-2 py-2 text-base sm:text-lg font-bold transition active:scale-95 ${on ? `${st.on} shadow-lg` : st.off}`}>
+                            <span className="text-2xl">{st.emoji}</span> {s[a]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
+          <span className="text-lg font-semibold text-[#721C24]">{s.comments}</span>
+          <textarea data-testid="manual-comments" rows={3} value={form.message} placeholder={s.commentsPh}
+            onChange={(e) => setForm({ ...form, message: e.target.value })}
+            className="mt-2 w-full rounded-xl border-2 border-[#E2E8F0] p-3 text-lg outline-none focus:border-[#721C24]" />
+          <div className="mt-4 flex gap-3">
+            <button type="button" onClick={() => { setAnswers({}); setForm({ user_name: '', user_mobile: '', service: '', message: '' }); setMissing(false); }}
+              className="h-14 flex-1 rounded-xl border-2 border-[#721C24] text-lg font-bold text-[#721C24]">{s.clear}</button>
+            <button type="submit" disabled={submitting || total === 0} data-testid="manual-submit"
+              className="h-14 flex-[2] rounded-xl bg-[#721C24] text-lg font-bold text-white shadow-lg disabled:opacity-60">{submitting ? s.submitting : s.submit}</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}

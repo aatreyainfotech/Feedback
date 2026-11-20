@@ -1,7 +1,7 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { invalidateApiCache } from '../utils/api';
 import { useEffect, useState } from 'react';
-import { LayoutDashboard, Building2, Users, List, MessageSquare, MessageCircle, FileText, LogOut, Settings, Menu, X, ShieldCheck, QrCode } from 'lucide-react';
+import { LayoutDashboard, Building2, Users, List, MessageSquare, MessageCircle, FileText, LogOut, Settings, Menu, X, ShieldCheck, QrCode, ClipboardList, BarChart3 } from 'lucide-react';
 import Header from './Header';
 import Footer from './Footer';
 
@@ -49,9 +49,11 @@ const AdminLayout = () => {
     { key: 'temples',       path: '/admin/temples',        icon: Building2,       label: 'Temples' },
     { key: 'officers',      path: '/admin/officers',       icon: Users,           label: 'Officers' },
     { key: 'services',      path: '/admin/services',       icon: List,            label: 'Services' },
+    { key: 'services',      path: '/admin/feedback-questions', icon: ClipboardList, label: 'Feedback Questions' },
     { key: 'feedback',      path: '/admin/feedback',       icon: MessageSquare,   label: 'Feedback' },
     { key: 'whatsapp_logs', path: '/admin/whatsapp-logs',  icon: MessageCircle,   label: 'WhatsApp Logs' },
     { key: 'reports',       path: '/admin/reports',        icon: FileText,        label: 'Reports' },
+    { key: 'reports',       path: '/admin/feedback-analytics', icon: BarChart3,   label: 'Feedback Analytics' },
     { key: 'administration',path: '/admin/administration', icon: Settings,        label: 'Administration' },
   ];
 
