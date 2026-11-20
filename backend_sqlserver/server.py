@@ -3295,6 +3295,12 @@ def ensure_questions_schema():
             ALTER TABLE services ADD name_te NVARCHAR(100) NULL, name_hi NVARCHAR(100) NULL;
         END
         """,
+        """
+        IF COL_LENGTH('feedback_questions', 'service_ids') IS NULL
+        BEGIN
+            ALTER TABLE feedback_questions ADD service_ids NVARCHAR(2000) NULL;
+        END
+        """,
     ]
     for query in statements:
         try:
@@ -3335,6 +3341,10 @@ def _token_payload(authorization: Optional[str]) -> dict:
         return {}
 
 
+def _split_service_ids(raw) -> List[str]:
+    return [x for x in (str(raw or '').lower().replace(' ', '').split(',')) if x]
+
+
 def _question_out(q: dict) -> dict:
     return {
         "id": str(q['id']),
@@ -3344,13 +3354,16 @@ def _question_out(q: dict) -> dict:
         "question_hi": q.get('question_hi') or '',
         "answer_type": q['answer_type'],
         "temple_id": str(q['temple_id']).lower() if q.get('temple_id') else None,
+        # empty = asked for every service; otherwise only when the devotee picks one of these services
+        "service_ids": _split_service_ids(q.get('service_ids')),
         "order": q['display_order'],
         "is_active": bool(q['is_active']),
     }
 
 
-def _active_questions_for(temple_id: Optional[str]) -> List[dict]:
-    """Questions a devotee at this temple answers: all-temple questions plus this temple's own."""
+def _active_questions_for(temple_id: Optional[str], service_id: Optional[str] = None, all_services: bool = False) -> List[dict]:
+    """Questions a devotee at this temple answers: all-temple questions plus this temple's own;
+    general questions plus the ones for the chosen service (all_services=True keeps every one)."""
     rows = execute_query(
         """SELECT * FROM feedback_questions
            WHERE is_active = 1 AND (temple_id IS NULL OR LOWER(temple_id) = LOWER(?))
@@ -3358,14 +3371,20 @@ def _active_questions_for(temple_id: Optional[str]) -> List[dict]:
         (temple_id or '',),
         fetch_all=True,
     ) or []
-    return [_question_out(q) for q in rows]
+    out = [_question_out(q) for q in rows]
+    if all_services:
+        return out
+    sid = str(service_id or '').strip().lower()
+    return [q for q in out if not q["service_ids"] or (sid and sid in q["service_ids"])]
 
 
 @app.get("/api/feedback-questions")
-async def list_feedback_questions(temple_id: Optional[str] = None, manage: bool = False, authorization: str = Header(None)):
-    """Kiosk / phone: active questions for the temple. manage=true (admin): every question incl. switched off."""
+async def list_feedback_questions(temple_id: Optional[str] = None, service_id: Optional[str] = None, all_services: bool = False,
+                                  manage: bool = False, authorization: str = Header(None)):
+    """Kiosk / phone: active questions for the temple (and service; all_services=true returns every one with its
+    service_ids so the screen can switch instantly). manage=true (admin): every question incl. switched off."""
     if not manage:
-        return _active_questions_for(temple_id)
+        return _active_questions_for(temple_id, service_id, all_services)
     payload = _token_payload(authorization)
     if payload.get("role") not in ("admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -3395,6 +3414,7 @@ class FeedbackQuestionIn(BaseModel):
     question_hi: Optional[str] = Field(None, max_length=300)
     answer_type: str = "CHOICE"
     temple_id: Optional[str] = None
+    service_ids: Optional[List[str]] = None
     is_active: bool = True
 
 
@@ -3415,16 +3435,33 @@ def _clean_question(payload: FeedbackQuestionIn):
     return label, en, (payload.question_te or "").strip() or None, (payload.question_hi or "").strip() or None, kind, temple
 
 
+def _clean_service_ids(ids: Optional[List[str]]) -> Optional[str]:
+    """Keep only real services; None = every service."""
+    wanted = []
+    for x in ids or []:
+        x = str(x or '').strip().lower()
+        if x and x not in wanted:
+            wanted.append(x)
+    if not wanted:
+        return None
+    known = {str(r['id']).lower() for r in (execute_query("SELECT id FROM services", fetch_all=True) or [])}
+    bad = [x for x in wanted if x not in known]
+    if bad:
+        raise HTTPException(status_code=400, detail="One of the chosen services was not found. Please reload the page.")
+    return ",".join(wanted)
+
+
 @app.post("/api/feedback-questions")
 async def create_feedback_question(payload: FeedbackQuestionIn, current_admin=Depends(get_current_admin), authorization: str = Header(None)):
     label, en, te, hi, kind, temple = _clean_question(payload)
     _check_question_scope(authorization, temple)
+    services = _clean_service_ids(payload.service_ids)
     row = execute_query("SELECT MAX(display_order) AS m FROM feedback_questions", fetch_one=True)
     qid = str(uuid.uuid4())
     execute_query(
-        """INSERT INTO feedback_questions (id, label, question_en, question_te, question_hi, answer_type, temple_id, display_order, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (qid, label, en, te, hi, kind, temple, ((row or {}).get('m') or 0) + 1, 1 if payload.is_active else 0),
+        """INSERT INTO feedback_questions (id, label, question_en, question_te, question_hi, answer_type, temple_id, service_ids, display_order, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (qid, label, en, te, hi, kind, temple, services, ((row or {}).get('m') or 0) + 1, 1 if payload.is_active else 0),
     )
     return _question_out(execute_query("SELECT * FROM feedback_questions WHERE id = ?", (qid,), fetch_one=True))
 
@@ -3447,13 +3484,16 @@ async def update_feedback_question(question_id: str, payload: FeedbackQuestionIn
     _check_question_scope(authorization, old.get('temple_id'))
     label, en, te, hi, kind, temple = _clean_question(payload)
     _check_question_scope(authorization, temple)
+    # service_ids not sent (older screens) = keep what is saved
+    services = _clean_service_ids(payload.service_ids) if payload.service_ids is not None else old.get('service_ids')
     used = execute_query("SELECT COUNT(*) AS n FROM feedback_answers WHERE question_id = ?", (question_id,), fetch_one=True)
     if used and used['n'] and kind != old['answer_type']:
         raise HTTPException(status_code=400, detail="This question already has answers, so its answer type cannot change. Add a new question instead.")
     execute_query(
-        """UPDATE feedback_questions SET label = ?, question_en = ?, question_te = ?, question_hi = ?, answer_type = ?, temple_id = ?, is_active = ?
+        """UPDATE feedback_questions SET label = ?, question_en = ?, question_te = ?, question_hi = ?, answer_type = ?, temple_id = ?,
+                  service_ids = ?, is_active = ?
            WHERE id = ?""",
-        (label, en, te, hi, kind, temple, 1 if payload.is_active else 0, question_id),
+        (label, en, te, hi, kind, temple, services, 1 if payload.is_active else 0, question_id),
     )
     return _question_out(execute_query("SELECT * FROM feedback_questions WHERE id = ?", (question_id,), fetch_one=True))
 
@@ -3483,6 +3523,7 @@ class ManualFeedbackCreate(BaseModel):
     user_name: str = Field(..., min_length=1, max_length=100)
     user_mobile: str = Field(..., min_length=10, max_length=15)
     service: Optional[str] = None
+    service_id: Optional[str] = None
     message: Optional[str] = Field(None, max_length=4000)
     language: Optional[str] = "en"
     answers: List[ManualAnswerIn]
@@ -3494,7 +3535,11 @@ async def create_manual_feedback(payload: ManualFeedbackCreate):
     temple = execute_query("SELECT id, name FROM temples WHERE id = ?", (payload.temple_id,), fetch_one=True)
     if not temple:
         raise HTTPException(status_code=400, detail="Temple not found")
-    questions = {q["id"]: q for q in _active_questions_for(payload.temple_id)}
+    service_id = (payload.service_id or "").strip().lower()
+    if not service_id and (payload.service or "").strip():
+        sv = execute_query("SELECT id FROM services WHERE name = ?", (" ".join(payload.service.split()),), fetch_one=True)
+        service_id = str(sv['id']).lower() if sv else ""
+    questions = {q["id"]: q for q in _active_questions_for(payload.temple_id, service_id)}
     answers = []
     for a in payload.answers:
         q = questions.get(str(a.question_id))

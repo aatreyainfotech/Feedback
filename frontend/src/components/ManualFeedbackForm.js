@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Star, CheckCircle2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Star, CheckCircle2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '../utils/api';
 import { ANSWERS, ANSWER_STYLE, LANGS, questionText, serviceName, t } from '../utils/feedbackI18n';
@@ -8,18 +8,29 @@ import { ANSWERS, ANSWER_STYLE, LANGS, questionText, serviceName, t } from '../u
 // (Excellent / Good / Average / Poor, or 1-5 stars), optional comments.
 export default function ManualFeedbackForm({ temple, services, lang, onLang, onBack, onDone }) {
   const s = t(lang);
-  const [questions, setQuestions] = useState(null);
+  const [allQuestions, setAllQuestions] = useState(null);
   const [answers, setAnswers] = useState({});
-  const [form, setForm] = useState({ user_name: '', user_mobile: '', service: '', message: '' });
+  const [form, setForm] = useState({ user_name: '', user_mobile: '', service: '', service_id: '', message: '' });
   const [submitting, setSubmitting] = useState(false);
   const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     if (!temple?.id) return;
-    api.get('/feedback-questions', { params: { temple_id: temple.id } })
-      .then((r) => setQuestions(Array.isArray(r.data) ? r.data : []))
-      .catch(() => { setQuestions([]); toast.error('Could not load the questions. Please check the internet.'); });
+    api.get('/feedback-questions', { params: { temple_id: temple.id, all_services: true } })
+      .then((r) => setAllQuestions(Array.isArray(r.data) ? r.data : []))
+      .catch(() => { setAllQuestions([]); toast.error('Could not load the questions. Please check the internet.'); });
   }, [temple?.id]);
+
+  // General questions always; a service's own questions only after the devotee taps that service.
+  const questions = useMemo(() => (allQuestions === null ? null : allQuestions.filter(
+    (q) => !q.service_ids?.length || (form.service_id && q.service_ids.includes(form.service_id)),
+  )), [allQuestions, form.service_id]);
+  const serviceHasQuestions = useMemo(() => {
+    const ids = new Set();
+    (allQuestions || []).forEach((q) => (q.service_ids || []).forEach((id) => ids.add(id)));
+    return ids;
+  }, [allQuestions]);
+  const pickedService = (services || []).find((sv) => String(sv.id).toLowerCase() === form.service_id);
 
   const done = questions ? questions.filter((q) => answers[q.id]).length : 0;
   const total = questions?.length || 0;
@@ -39,6 +50,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
       const { data } = await api.post('/feedback/manual', {
         temple_id: temple.id,
         ...form,
+        service_id: form.service_id || null,
         user_name: form.user_name.trim(),
         language: lang,
         answers: questions.map((q) => ({ question_id: q.id, answer: String(answers[q.id]) })),
@@ -102,13 +114,20 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           {services?.length > 0 && (
             <div className="mt-4">
               <span className="text-lg font-semibold text-[#721C24]">{s.service} <span className="text-sm font-normal text-[#4A5568]">{s.serviceOptional}</span></span>
+              {serviceHasQuestions.size > 0 && <p className="mt-0.5 text-sm text-[#4A5568]">{s.serviceHint}</p>}
               <div className="mt-2 flex flex-wrap gap-2">
-                {services.map((sv) => (
-                  <button key={sv.id} type="button" onClick={() => setForm({ ...form, service: form.service === sv.name ? '' : sv.name })}
-                    className={`rounded-full border-2 px-4 py-2 text-base font-semibold transition ${form.service === sv.name ? 'border-[#721C24] bg-[#721C24] text-white' : 'border-[#E8D5B7] bg-white text-[#721C24]'}`}>
-                    {serviceName(sv, lang)}
-                  </button>
-                ))}
+                {services.map((sv) => {
+                  const id = String(sv.id).toLowerCase();
+                  const on = form.service_id === id;
+                  return (
+                    <button key={sv.id} type="button" data-testid={`service-${sv.name}`}
+                      onClick={() => setForm({ ...form, service: on ? '' : sv.name, service_id: on ? '' : id })}
+                      className={`inline-flex items-center gap-1.5 rounded-full border-2 px-4 py-2 text-base font-semibold transition active:scale-95 ${on ? 'border-[#721C24] bg-[#721C24] text-white shadow-md' : 'border-[#E8D5B7] bg-white text-[#721C24]'}`}>
+                      {serviceName(sv, lang)}
+                      {serviceHasQuestions.has(id) && <Sparkles className={`h-4 w-4 ${on ? 'text-[#F4C430]' : 'text-amber-500'}`} aria-hidden />}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -131,7 +150,14 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
                     <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${value ? 'bg-emerald-600 text-white' : 'bg-[#721C24] text-white'}`}>
                       {value ? <CheckCircle2 className="h-4 w-4" /> : i + 1}
                     </span>
-                    {questionText(q, lang)}
+                    <span className="min-w-0">
+                      {questionText(q, lang)}
+                      {q.service_ids?.length > 0 && pickedService && (
+                        <span className="ml-2 inline-flex translate-y-[-2px] items-center gap-1 rounded-full bg-[#FDF2E9] px-2 py-0.5 align-middle text-xs font-bold text-[#721C24] ring-1 ring-[#E8D5B7]">
+                          <Sparkles className="h-3 w-3 text-amber-500" /> {serviceName(pickedService, lang)}
+                        </span>
+                      )}
+                    </span>
                   </p>
                   {q.answer_type === 'STARS' ? (
                     <div className="mt-3 flex items-center gap-1 sm:gap-2">
@@ -170,7 +196,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
         </div>
         <div className="sticky bottom-0 z-30 -mx-3 border-t border-[#E8D5B7] bg-white/95 px-3 pt-3 shadow-[0_-8px_24px_rgba(0,0,0,0.18)] backdrop-blur sm:mx-0 sm:rounded-2xl" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <div className="flex gap-3">
-            <button type="button" onClick={() => { setAnswers({}); setForm({ user_name: '', user_mobile: '', service: '', message: '' }); setMissing(false); }}
+            <button type="button" onClick={() => { setAnswers({}); setForm({ user_name: '', user_mobile: '', service: '', service_id: '', message: '' }); setMissing(false); }}
               className="h-14 flex-1 rounded-xl border-2 border-[#721C24] text-lg font-bold text-[#721C24]">{s.clear}</button>
             <button type="submit" disabled={submitting || total === 0} data-testid="manual-submit"
               className="h-14 flex-[2] rounded-xl bg-[#721C24] text-lg font-bold text-white shadow-lg disabled:opacity-60">{submitting ? s.submitting : s.submit}</button>

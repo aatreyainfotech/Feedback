@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import api from '../utils/api';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import { Plus, Edit2, Trash2, ArrowUp, ArrowDown, Star, ListChecks, Building2, Globe2, Eye, EyeOff } from 'lucide-react';
+import { Plus, Edit2, Trash2, ArrowUp, ArrowDown, Star, ListChecks, Building2, Globe2, Eye, EyeOff, Sparkles, Filter } from 'lucide-react';
 import { toast } from 'sonner';
 import { ANSWER_LABEL } from '../utils/feedbackI18n';
 
 // Super Admin / Admin: the Manual Feedback questions devotees answer on the kiosk and phone,
 // in English, Telugu and Hindi. Admins limited to one temple add questions for their own temple.
 
-const BLANK = { id: null, label: '', question_en: '', question_te: '', question_hi: '', answer_type: 'CHOICE', temple_id: '', is_active: true };
+const BLANK = { id: null, label: '', question_en: '', question_te: '', question_hi: '', answer_type: 'CHOICE', temple_id: '', service_ids: [], is_active: true };
 
 const readUser = () => {
   try {
@@ -25,6 +25,8 @@ export default function FeedbackQuestions() {
   const scopedTemple = user?.role === 'superadmin' ? null : (user?.temple_id || null);
   const [rows, setRows] = useState([]);
   const [temples, setTemples] = useState([]);
+  const [services, setServices] = useState([]);
+  const [serviceFilter, setServiceFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -43,8 +45,16 @@ export default function FeedbackQuestions() {
   useEffect(() => {
     load();
     api.get('/temples').then((r) => setTemples(r.data || [])).catch(() => {});
+    api.get('/services').then((r) => setServices(Array.isArray(r.data) ? r.data : [])).catch(() => {});
   }, []);
 
+  const serviceById = useMemo(() => Object.fromEntries(services.map((x) => [String(x.id).toLowerCase(), x.name])), [services]);
+  // '' = all, 'general' = asked for every service, else one service (its own questions + general ones)
+  const shown = rows.filter((q) => !serviceFilter
+    || (serviceFilter === 'general' ? !q.service_ids?.length : (!q.service_ids?.length || q.service_ids.includes(serviceFilter))));
+  const toggleService = (id) => setForm((f) => ({
+    ...f, service_ids: f.service_ids.includes(id) ? f.service_ids.filter((x) => x !== id) : [...f.service_ids, id],
+  }));
   const templeName = useMemo(() => Object.fromEntries(temples.map((x) => [String(x.id).toLowerCase(), x.name])), [temples]);
 
   const save = async () => {
@@ -108,17 +118,31 @@ export default function FeedbackQuestions() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="mb-2 text-4xl font-bold tracking-tight sm:text-5xl">Feedback Questions</h1>
-          <p className="text-[#4A5568]">Manual Feedback questions shown on the kiosk and phone in Telugu, English and Hindi</p>
+          <p className="text-[#4A5568]">Manual Feedback questions shown on the kiosk and phone in Telugu, English and Hindi. A question can be for every service or only for some services (shown when the devotee taps that service).</p>
         </div>
         <Button onClick={() => setForm({ ...BLANK })} data-testid="add-question" className="bg-[#721C24] text-white hover:bg-[#5A161C]">
           <Plus size={20} className="mr-2" /> Add Question
         </Button>
       </div>
 
+      {services.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Filter size={16} className="text-[#721C24]" />
+          <span className="text-sm font-semibold text-[#721C24]">Devotee picks:</span>
+          <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} data-testid="service-filter"
+            className="rounded-lg border-2 border-[#E8D5B7] bg-white px-3 py-1.5 text-sm font-semibold text-[#721C24] outline-none focus:border-[#721C24]">
+            <option value="">Show all questions</option>
+            <option value="general">Only questions for every service</option>
+            {services.map((x) => <option key={x.id} value={String(x.id).toLowerCase()}>{x.name} — what the devotee sees</option>)}
+          </select>
+          {serviceFilter && <span className="text-sm text-slate-500">{shown.length} of {rows.length} questions</span>}
+        </div>
+      )}
+
       <div className="rounded-2xl bg-white p-3 shadow-sm sm:p-5">
         {rows.length === 0 && <p className="py-8 text-center text-[#4A5568]">No questions yet. Click Add Question.</p>}
         <ul className="divide-y divide-[#F0E3D2]">
-          {rows.map((q, i) => (
+          {shown.map((q) => { const i = rows.indexOf(q); return (
             <li key={q.id} data-testid={`question-row-${i}`} className={`flex flex-col gap-3 py-4 sm:flex-row sm:items-center ${q.is_active ? '' : 'opacity-60'}`}>
               <div className="flex items-start gap-3 sm:flex-1 min-w-0">
                 <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#721C24] font-bold text-white">{i + 1}</span>
@@ -138,13 +162,18 @@ export default function FeedbackQuestions() {
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-slate-600"><Globe2 size={12} /> All temples</span>
                     )}
+                    {q.service_ids?.length ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200"><Sparkles size={12} /> Only for: {q.service_ids.map((id) => serviceById[id] || 'Removed service').join(', ')}</span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">Every service</span>
+                    )}
                     {!q.is_active && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-600">Hidden</span>}
                     <span className="rounded-full bg-slate-50 px-2 py-0.5 text-slate-500">{q.answers || 0} answers</span>
                   </div>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
-                {!scopedTemple && (<>
+                {!scopedTemple && !serviceFilter && (<>
                 <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-30" title="Move up"><ArrowUp size={18} /></button>
                 <button onClick={() => move(i, 1)} disabled={i === rows.length - 1} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-30" title="Move down"><ArrowDown size={18} /></button>
                 </>)}
@@ -153,13 +182,13 @@ export default function FeedbackQuestions() {
                     <button onClick={() => toggle(q)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100" title={q.is_active ? 'Hide from devotees' : 'Show to devotees'}>
                       {q.is_active ? <Eye size={18} /> : <EyeOff size={18} />}
                     </button>
-                    <button onClick={() => setForm({ ...BLANK, ...q, temple_id: q.temple_id || '' })} data-testid={`edit-question-${i}`} className="rounded-lg p-2 text-[#721C24] hover:bg-[#FDF2E9]" title="Edit"><Edit2 size={18} /></button>
+                    <button onClick={() => setForm({ ...BLANK, ...q, temple_id: q.temple_id || '', service_ids: q.service_ids || [] })} data-testid={`edit-question-${i}`} className="rounded-lg p-2 text-[#721C24] hover:bg-[#FDF2E9]" title="Edit"><Edit2 size={18} /></button>
                     <button onClick={() => setToDelete(q)} className="rounded-lg p-2 text-red-600 hover:bg-red-50" title="Delete"><Trash2 size={18} /></button>
                   </>
                 )}
               </div>
             </li>
-          ))}
+          ); })}
         </ul>
       </div>
 
@@ -199,6 +228,28 @@ export default function FeedbackQuestions() {
                     {temples.map((x) => <option key={x.id} value={String(x.id).toLowerCase()}>{x.name}</option>)}
                   </select>
                 </label>
+              )}
+              {services.length > 0 && (
+                <div>
+                  <p className="text-sm font-semibold text-[#721C24]">Ask for which service?</p>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setForm({ ...form, service_ids: [] })} data-testid="svc-all"
+                      className={`rounded-full border-2 px-3 py-1.5 text-sm font-bold ${form.service_ids.length === 0 ? 'border-[#721C24] bg-[#721C24] text-white' : 'border-[#E8D5B7] text-[#721C24]'}`}>Every service</button>
+                    {services.map((x) => {
+                      const id = String(x.id).toLowerCase();
+                      const on = form.service_ids.includes(id);
+                      return (
+                        <button key={x.id} type="button" onClick={() => toggleService(id)} data-testid={`svc-${x.name}`}
+                          className={`rounded-full border-2 px-3 py-1.5 text-sm font-bold ${on ? 'border-amber-600 bg-amber-500 text-white' : 'border-[#E8D5B7] text-[#721C24]'}`}>{x.name}</button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {form.service_ids.length === 0
+                      ? 'Asked to every devotee.'
+                      : `Asked only when the devotee taps ${form.service_ids.map((id) => serviceById[id]).filter(Boolean).join(' or ')}. You can pick more than one service.`}
+                  </p>
+                </div>
               )}
               <label className="flex items-center gap-2 text-sm font-semibold text-[#721C24]">
                 <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} className="h-5 w-5 accent-[#721C24]" />
