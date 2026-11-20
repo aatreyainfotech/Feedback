@@ -31,14 +31,33 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
     return ids;
   }, [allQuestions]);
   const pickedService = (services || []).find((sv) => String(sv.id).toLowerCase() === form.service_id);
+  // With service-wise questions the devotee first taps a service, then its questions open.
+  const needService = serviceHasQuestions.size > 0 && (services || []).length > 0;
+  const waitingForService = needService && !form.service_id;
+  const done = questions && !waitingForService ? questions.filter((q) => answers[q.id]).length : 0;
+  const total = waitingForService ? 0 : questions?.length || 0;
+  const isOther = (pickedService?.name || '').trim().toLowerCase() === 'other';
+  const pickService = (sv) => {
+    const id = String(sv.id).toLowerCase();
+    const on = form.service_id === id;
+    setForm({ ...form, service: on ? '' : sv.name, service_id: on ? '' : id });
+    setMissing(false);
+    if (!on) setTimeout(() => document.getElementById('questions-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+  };
 
-  const done = questions ? questions.filter((q) => answers[q.id]).length : 0;
-  const total = questions?.length || 0;
 
   const submit = async (e) => {
     e.preventDefault();
     if (!form.user_name.trim()) return toast.error(s.needName);
     if (form.user_mobile.length !== 10) return toast.error(s.needMobile);
+    if (waitingForService) {
+      document.getElementById('service-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return toast.error(s.needService);
+    }
+    if (isOther && !form.message.trim()) {
+      document.getElementById('manual-comments')?.focus();
+      return toast.error(s.needSuggestion);
+    }
     if (done < total) {
       setMissing(true);
       const first = questions.find((q) => !answers[q.id]);
@@ -98,7 +117,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
       </div>
 
       <form onSubmit={submit} className="mx-auto max-w-3xl space-y-4">
-        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
+        <div id="service-card" className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-lg font-semibold text-[#721C24]">{s.name} *</span>
@@ -113,15 +132,15 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           </div>
           {services?.length > 0 && (
             <div className="mt-4">
-              <span className="text-lg font-semibold text-[#721C24]">{s.service} <span className="text-sm font-normal text-[#4A5568]">{s.serviceOptional}</span></span>
-              {serviceHasQuestions.size > 0 && <p className="mt-0.5 text-sm text-[#4A5568]">{s.serviceHint}</p>}
+              <span className="text-lg font-semibold text-[#721C24]">{s.service} {needService ? '*' : <span className="text-sm font-normal text-[#4A5568]">{s.serviceOptional}</span>}</span>
+              {needService && <p className="mt-0.5 text-sm text-[#4A5568]">{s.serviceHint}</p>}
               <div className="mt-2 flex flex-wrap gap-2">
                 {services.map((sv) => {
                   const id = String(sv.id).toLowerCase();
                   const on = form.service_id === id;
                   return (
                     <button key={sv.id} type="button" data-testid={`service-${sv.name}`}
-                      onClick={() => setForm({ ...form, service: on ? '' : sv.name, service_id: on ? '' : id })}
+                      onClick={() => pickService(sv)}
                       className={`inline-flex items-center gap-1.5 rounded-full border-2 px-4 py-2 text-base font-semibold transition active:scale-95 ${on ? 'border-[#721C24] bg-[#721C24] text-white shadow-md' : 'border-[#E8D5B7] bg-white text-[#721C24]'}`}>
                       {serviceName(sv, lang)}
                       {serviceHasQuestions.has(id) && <Sparkles className={`h-4 w-4 ${on ? 'text-[#F4C430]' : 'text-amber-500'}`} aria-hidden />}
@@ -133,15 +152,22 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           )}
         </div>
 
-        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
+        <div id="questions-card" className="scroll-mt-36 rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-xl font-extrabold text-[#721C24]">{s.questions}</p>
-            {total > 0 && <span className="rounded-full bg-[#FDF2E9] px-3 py-1 text-sm font-bold text-[#721C24]">{done}/{total} {s.answered}</span>}
+            <p className="text-xl font-extrabold text-[#721C24]">{s.questions}{pickedService ? <span className="text-base font-bold text-[#4A5568]"> · {serviceName(pickedService, lang)}</span> : null}</p>
+            {!waitingForService && total > 0 && <span className="rounded-full bg-[#FDF2E9] px-3 py-1 text-sm font-bold text-[#721C24]">{done}/{total} {s.answered}</span>}
           </div>
           {questions === null && <p className="py-6 text-center text-[#4A5568]">Loading…</p>}
-          {questions?.length === 0 && <p className="py-6 text-center text-[#4A5568]">{s.noQuestions}</p>}
+          {waitingForService && (
+            <button type="button" onClick={() => document.getElementById('service-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              className="flex w-full flex-col items-center gap-1 rounded-2xl border-2 border-dashed border-[#E8D5B7] bg-[#FFFCF7] px-4 py-8 text-center">
+              <span className="text-4xl" aria-hidden>👆</span>
+              <span className="text-lg font-bold text-[#721C24]">{s.pickServiceFirst}</span>
+            </button>
+          )}
+          {!waitingForService && questions?.length === 0 && <p className="py-6 text-center text-[#4A5568]">{s.noQuestions}</p>}
           <div className="space-y-4">
-            {(questions || []).map((q, i) => {
+            {(waitingForService ? [] : questions || []).map((q, i) => {
               const value = answers[q.id];
               const warn = missing && !value;
               return (
@@ -150,14 +176,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
                     <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm ${value ? 'bg-emerald-600 text-white' : 'bg-[#721C24] text-white'}`}>
                       {value ? <CheckCircle2 className="h-4 w-4" /> : i + 1}
                     </span>
-                    <span className="min-w-0">
-                      {questionText(q, lang)}
-                      {q.service_ids?.length > 0 && pickedService && (
-                        <span className="ml-2 inline-flex translate-y-[-2px] items-center gap-1 rounded-full bg-[#FDF2E9] px-2 py-0.5 align-middle text-xs font-bold text-[#721C24] ring-1 ring-[#E8D5B7]">
-                          <Sparkles className="h-3 w-3 text-amber-500" /> {serviceName(pickedService, lang)}
-                        </span>
-                      )}
-                    </span>
+                    <span className="min-w-0">{questionText(q, lang)}</span>
                   </p>
                   {q.answer_type === 'STARS' ? (
                     <div className="mt-3 flex items-center gap-1 sm:gap-2">
@@ -188,9 +207,9 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           </div>
         </div>
 
-        <div className="rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6">
-          <span className="text-lg font-semibold text-[#721C24]">{s.comments}</span>
-          <textarea data-testid="manual-comments" rows={3} value={form.message} placeholder={s.commentsPh}
+        <div className={`rounded-3xl bg-white/95 p-4 shadow-2xl sm:p-6 ${isOther ? 'ring-4 ring-[#F4C430]' : ''}`}>
+          <span className="text-lg font-semibold text-[#721C24]">{isOther ? `${s.suggestions} *` : s.comments}</span>
+          <textarea id="manual-comments" data-testid="manual-comments" rows={isOther ? 5 : 3} value={form.message} placeholder={isOther ? s.suggestionsPh : s.commentsPh}
             onChange={(e) => setForm({ ...form, message: e.target.value })}
             className="mt-2 w-full rounded-xl border-2 border-[#E2E8F0] p-3 text-lg outline-none focus:border-[#721C24]" />
         </div>
@@ -198,7 +217,7 @@ export default function ManualFeedbackForm({ temple, services, lang, onLang, onB
           <div className="flex gap-3">
             <button type="button" onClick={() => { setAnswers({}); setForm({ user_name: '', user_mobile: '', service: '', service_id: '', message: '' }); setMissing(false); }}
               className="h-14 flex-1 rounded-xl border-2 border-[#721C24] text-lg font-bold text-[#721C24]">{s.clear}</button>
-            <button type="submit" disabled={submitting || total === 0} data-testid="manual-submit"
+            <button type="submit" disabled={submitting || (total === 0 && !waitingForService)} data-testid="manual-submit"
               className="h-14 flex-[2] rounded-xl bg-[#721C24] text-lg font-bold text-white shadow-lg disabled:opacity-60">{submitting ? s.submitting : s.submit}</button>
           </div>
         </div>

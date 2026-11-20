@@ -3236,6 +3236,7 @@ SERVICE_TRANSLATIONS = [
     ("General", "సాధారణం", "सामान्य"), ("Archana", "అర్చన", "अर्चना"), ("Abhishekam", "అభిషేకం", "अभिषेक"),
     ("Kalyanam", "కళ్యాణం", "कल्याणम"), ("Homam", "హోమం", "होम"), ("Parking", "పార్కింగ్", "पार्किंग"),
     ("Queue", "క్యూ", "कतार"), ("Flowers", "పూలు", "फूल"),
+    ("Annadanam Hall", "అన్నదాన హాలు", "अन्नदान हॉल"),
 ]
 
 _SERVICE_TR = {name: (te, hi) for name, te, hi in SERVICE_TRANSLATIONS}
