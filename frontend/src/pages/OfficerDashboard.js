@@ -10,6 +10,8 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import VideoWatermark from '../components/VideoWatermark';
 import ManualAnswers from '../components/ManualAnswers';
+import { PageTitle } from '../components/PageHeader';
+import { LayoutDashboard as PgIcon } from 'lucide-react';
 
 const OfficerDashboard = () => {
   const [feedback, setFeedback] = useState([]);
@@ -176,10 +178,7 @@ const OfficerDashboard = () => {
 
   return (
     <div className="space-y-6 feedback-page">
-      <div>
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2 text-[#721C24]">My Dashboard</h1>
-        <p className="text-[#4A5568]">Manage feedback for your temple</p>
-      </div>
+      <PageTitle section="Officer portal" icon={PgIcon} title="My Dashboard" subtitle="Manage feedback for your temple" />
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

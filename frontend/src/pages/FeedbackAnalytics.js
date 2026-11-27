@@ -3,6 +3,7 @@ import api from '../utils/api';
 import { toast } from 'sonner';
 import { BarChart3, Building2, CalendarDays, CalendarRange, ListChecks, Star, Download, Info } from 'lucide-react';
 import { ANSWERS, ANSWER_COLOR, ANSWER_LABEL } from '../utils/feedbackI18n';
+import { PageTitle } from '../components/PageHeader';
 
 // Central Admin Dashboard for Manual Feedback: Temple-wise, Month-wise, Question-wise and Year-wise.
 // Answer % = answers with that option / all answers to that question (or group) x 100.
@@ -196,11 +197,7 @@ export default function FeedbackAnalytics() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#C2410C]">Central Admin Dashboard</p>
-          <h1 className="mb-1 flex items-center gap-3 text-4xl font-bold tracking-tight sm:text-5xl"><BarChart3 className="h-9 w-9 text-[#721C24]" /> Feedback Analytics</h1>
-          <p className="text-[#4A5568]">Manual Feedback answers · {tab === 'year' ? 'all years' : tab === 'month' ? `${year}` : period}{data?.scoped ? ' · your temple' : ''}</p>
-        </div>
+        <PageTitle section="Reports" icon={BarChart3} title="Feedback Analytics" subtitle={<>Manual Feedback answers · {tab === 'year' ? 'all years' : tab === 'month' ? `${year}` : period}{data?.scoped ? ' · your temple' : ''}</>} />
         <button onClick={csv} className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#721C24] px-4 font-semibold text-white hover:bg-[#5A161C]"><Download size={18} /> Download CSV</button>
       </div>
 

@@ -7,6 +7,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { toast } from 'sonner';
 import { Download, FileText } from 'lucide-react';
+import { PageTitle } from '../components/PageHeader';
+import { FileText as PgIcon } from 'lucide-react';
 
 const Reports = () => {
   const [allFeedback, setFeedback] = useState([]);
@@ -270,10 +272,7 @@ const Reports = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">Reports</h1>
-        <p className="text-[#4A5568]">Generate and download feedback reports</p>
-      </div>
+      <PageTitle section="Reports" icon={PgIcon} title="Reports" subtitle="Generate and download feedback reports" />
 
       {/* Filters and Export */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl">

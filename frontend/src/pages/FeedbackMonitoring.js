@@ -11,6 +11,8 @@ import { toast } from 'sonner';
 import { roleLabel, useOfficerRoles } from '../utils/officerRoles';
 import VideoWatermark from '../components/VideoWatermark';
 import ManualAnswers from '../components/ManualAnswers';
+import { PageTitle } from '../components/PageHeader';
+import { MessageSquare as PgIcon } from 'lucide-react';
 
 // Assign / Reassign EO / Officer: the Super Admin, or an admin the Super Admin gave "Assign EO / Officer".
 const canAssignOfficer = () => {
@@ -202,10 +204,7 @@ const FeedbackMonitoring = () => {
 
   return (
     <div className="space-y-6 feedback-page">
-      <div>
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">Feedback Monitoring</h1>
-        <p className="text-[#4A5568]">View and monitor all temple feedback</p>
-      </div>
+      <PageTitle section="Feedback" icon={PgIcon} title="Feedback Monitoring" subtitle="View and monitor all temple feedback" />
 
       {/* Filters */}
       <div className="flex flex-wrap gap-4 bg-white p-4 rounded-xl">

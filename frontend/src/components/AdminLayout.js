@@ -95,19 +95,10 @@ const AdminLayout = () => {
         onLogout={handleLogout}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col bg-[#FDFBF7]">
+      <div className="flex min-w-0 flex-1 flex-col bg-[#F6F2EC]">
         <div className="print:hidden"><Header logo="/ts-logo.png" menuSpace /></div>
-        <main
-          className="flex-1 p-4 md:p-8 overflow-y-auto custom-scrollbar relative"
-          style={{
-            backgroundImage: 'url(https://images.pexels.com/photos/6416960/pexels-photo-6416960.jpeg?auto=compress&cs=tinysrgb&w=1920)',
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundAttachment: 'fixed'
-          }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-[#FDFBF7]/90 to-[#FFF9E6]/85"></div>
-          <div className="relative z-10">
+        <main className="admin-shell relative flex-1 overflow-y-auto p-4 custom-scrollbar md:p-8">
+          <div className="relative z-10 mx-auto max-w-[1500px]">
             <Outlet />
           </div>
         </main>

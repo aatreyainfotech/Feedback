@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from '../components/ui/textarea';
 import { Camera, Video, X, Star, Upload } from 'lucide-react';
 import { toast } from 'sonner';
+import TempleBadge from '../components/TempleBadge';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import { useKioskBusy } from '../components/KioskLayout';
@@ -122,7 +123,11 @@ const PublicFeedbackSubmit = () => {
       // The QR temple is kept in state only, so a devotee's phone never becomes a registered kiosk.
       api.get('/temples')
         .then((response) => {
-          const temple = response.data.find((t) => String(t.id).toLowerCase() === templeId.toLowerCase());
+          // Full id, or the short link fb.aatreya.org/t/<first 6-31 characters of the id> (must match one temple only).
+          const want = templeId.toLowerCase();
+          const plain = (t) => String(t.id).toLowerCase().replace(/-/g, '');
+          const short = /^[0-9a-f]{6,31}$/.test(want) ? response.data.filter((t) => plain(t).startsWith(want)) : [];
+          const temple = response.data.find((t) => String(t.id).toLowerCase() === want) || (short.length === 1 ? short[0] : null);
           if (temple) {
             setRegisteredTemple(temple);
             setFormData((prev) => ({ ...prev, temple_id: temple.id }));
@@ -485,26 +490,8 @@ if (blob.size === 0) {
             <div className="absolute inset-0 bg-black/50"></div>
           
             <div className="relative z-10 bg-white/95 backdrop-blur-sm rounded-3xl shadow-2xl p-12 max-w-xl w-full mx-4 text-center">
-              {/* Temple Name */}
-              <div className="bg-[#FFF9E6] p-8 rounded-2xl mb-8 border-2 border-[#F4C430]">
-                <div className="flex items-center justify-center gap-4">
-                  {registeredTemple?.logo_path && (
-                    <img 
-                      src={`${API}/files/${registeredTemple.logo_path}`}
-                      alt={`${registeredTemple.name} logo`}
-                      className="w-20 h-20 object-contain rounded-lg border-2 border-[#721C24]"
-                    />
-                  )}
-                  <div>
-                    <p className="text-3xl font-bold text-[#721C24]">
-                      {registeredTemple?.name}
-                    </p>
-                    <p className="text-lg text-[#4A5568]">
-                      {registeredTemple?.location}
-                    </p>
-                  </div>
-                </div>
-              </div>
+              {/* Temple */}
+              <TempleBadge temple={registeredTemple} size="lg" className="mb-8" />
 
               {/* Create New Feedback Button */}
               <Button
@@ -554,26 +541,8 @@ if (blob.size === 0) {
             {L.thankYou}
           </p>
 
-          {/* Temple Name */}
-          <div className="bg-[#FFF9E6] p-6 rounded-2xl mb-6 border-2 border-[#F4C430]">
-            <div className="flex items-center justify-center gap-4 mb-3">
-              {registeredTemple?.logo_path && (
-                <img 
-                  src={`${API}/files/${registeredTemple.logo_path}`}
-                  alt={`${registeredTemple.name} logo`}
-                  className="w-16 h-16 object-contain rounded-lg border-2 border-[#721C24]"
-                />
-              )}
-              <div>
-                <p className="text-3xl font-bold text-[#721C24]">
-                  {registeredTemple?.name}
-                </p>
-                <p className="text-lg text-[#4A5568]">
-                  {registeredTemple?.location}
-                </p>
-              </div>
-            </div>
-          </div>
+          {/* Temple */}
+          <TempleBadge temple={registeredTemple} className="mb-6" />
 
           {/* Transaction ID */}
           <div className="bg-[#721C24] text-white p-6 sm:p-8 rounded-2xl mb-8">
@@ -676,23 +645,7 @@ if (blob.size === 0) {
         <div className="hidden sm:block text-center mb-8">
           <h1 className="text-3xl sm:text-5xl font-bold text-[#F4C430] mb-2">{L.createFeedback}</h1>
           <p className="text-base sm:text-xl text-white/90">{L.shareExperience}</p>
-          {registeredTemple && (
-            <div className="mt-4 sm:mt-6 inline-block max-w-full bg-white/95 px-4 py-3 sm:px-8 sm:py-6 rounded-2xl shadow-2xl border-2 border-[#F4C430]">
-              <div className="flex items-center gap-3 sm:gap-4">
-                {registeredTemple.logo_path && (
-                  <img 
-                    src={`${API}/files/${registeredTemple.logo_path}`}
-                    alt={`${registeredTemple.name} logo`}
-                    className="w-14 h-14 sm:w-20 sm:h-20 shrink-0 object-contain rounded-lg border-2 border-[#721C24] shadow-md"
-                  />
-                )}
-                <div className="text-left">
-                  <p className="text-lg leading-snug sm:text-3xl font-bold text-[#721C24]">{registeredTemple.name}</p>
-                  <p className="text-sm sm:text-lg text-[#4A5568] mt-1">{registeredTemple.location}</p>
-                </div>
-              </div>
-            </div>
-          )}
+          {registeredTemple && <TempleBadge temple={registeredTemple} className="mt-4 sm:mt-6" />}
         </div>
 
         {/* Form */}

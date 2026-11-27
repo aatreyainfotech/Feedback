@@ -1,6 +1,7 @@
 import { Video, ClipboardList, ChevronRight, Languages } from 'lucide-react';
 import { API } from '../utils/api';
 import { LANGS, t } from '../utils/feedbackI18n';
+import TempleBadge from './TempleBadge';
 
 // First screen of the feedback form: Video Feedback or Manual Feedback, with the language switch.
 export default function FeedbackMethodChooser({ temple, lang, onLang, onPick }) {
@@ -40,17 +41,7 @@ export default function FeedbackMethodChooser({ temple, lang, onLang, onPick }) 
         <h1 className="mt-1.5 text-[26px] sm:text-5xl font-extrabold leading-tight text-white drop-shadow">{s.matters}</h1>
         <p className="mt-1.5 text-sm sm:text-xl text-white/90">{s.thanks}</p>
 
-        {temple && (
-          <div className="mt-4 flex w-full items-center gap-3 rounded-2xl border-2 border-[#F4C430] bg-white/95 px-3 py-2.5 shadow-2xl sm:mx-auto sm:inline-flex sm:w-auto sm:px-6 sm:py-3">
-            {temple.logo_path && (
-              <img src={`${API}/files/${temple.logo_path}`} alt="" className="h-12 w-12 sm:h-16 sm:w-16 shrink-0 rounded-lg border-2 border-[#721C24] object-contain" />
-            )}
-            <div className="text-left">
-              <p className="text-base sm:text-2xl font-bold leading-snug text-[#721C24]">{temple.name}</p>
-              {temple.location && <p className="text-sm text-[#4A5568]">{temple.location}</p>}
-            </div>
-          </div>
-        )}
+        {temple && <TempleBadge temple={temple} size="sm" className="mt-4" />}
 
         <div className="mx-auto mt-4 grid w-full max-w-md grid-cols-[auto_1fr_1fr_1fr] items-center gap-1 rounded-full bg-black/35 p-1 ring-1 ring-white/20 sm:mt-6" role="group" aria-label={s.language}>
           <Languages className="ml-2 mr-1 h-5 w-5 text-[#F4C430]" />

@@ -10,6 +10,8 @@ import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { roleAccessLabel, roleColorClass, findRole, roleLabel, useOfficerRoles } from '../utils/officerRoles';
 import { isSuperAdminUser } from '../components/TempleQrDialog';
+import { PageTitle } from '../components/PageHeader';
+import { Users as PgIcon } from 'lucide-react';
 
 const defaultFormData = {
   name: '',
@@ -175,10 +177,7 @@ const Officers = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">Officers</h1>
-          <p className="text-[#4A5568]">Manage temple officers and access</p>
-        </div>
+        <PageTitle section="Setup" icon={PgIcon} title="Officers" subtitle="Manage temple officers and access" />
 
         <Dialog open={open} onOpenChange={handleDialogChange}>
           <DialogTrigger asChild>

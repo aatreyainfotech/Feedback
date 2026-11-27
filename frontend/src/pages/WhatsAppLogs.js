@@ -4,6 +4,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { CheckCircle, XCircle } from 'lucide-react';
+import { PageTitle } from '../components/PageHeader';
+import { MessageCircle as PgIcon } from 'lucide-react';
 
 const WhatsAppLogs = () => {
   const [logs, setLogs] = useState([]);
@@ -39,10 +41,7 @@ const WhatsAppLogs = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">WhatsApp Logs</h1>
-        <p className="text-[#4A5568]">View all WhatsApp message delivery logs</p>
-      </div>
+      <PageTitle section="Feedback" icon={PgIcon} title="WhatsApp Logs" subtitle="View all WhatsApp message delivery logs" />
 
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">

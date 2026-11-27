@@ -15,6 +15,8 @@ export const templeFeedbackUrl = (temple) => `${PUBLIC_SITE_URL}/feedback/${Stri
 // What the QR code itself holds: the same page as a short link in capitals (HTTPS://FB.AATREYA.ORG/F/<32 hex>).
 // Capitals + digits use the QR 'alphanumeric' mode, so the code has far fewer, bigger squares and any phone
 // camera reads it quickly - even from a distance or a small print. Old printed codes (/feedback/<id>) still work.
+/** Short link to type or share: https://fb.aatreya.org/t/<first 8 characters of the temple id>. */
+export const templeShortLink = (temple) => `${PUBLIC_SITE_URL}/t/${String(temple.id).replace(/-/g, '').slice(0, 8).toLowerCase()}`;
 export const templeQrPayload = (temple) => `${PUBLIC_SITE_URL}/F/${String(temple.id).replace(/-/g, '')}`.toUpperCase();
 
 // QR codes are made and downloaded only by the Super Admin.
@@ -143,7 +145,7 @@ const renderPoster = async (temple, url) => {
 const TempleQrDialog = ({ temple, onClose }) => {
   const [poster, setPoster] = useState(null);
   const allowed = isSuperAdminUser();
-  const url = temple ? templeFeedbackUrl(temple) : '';
+  const url = temple ? templeShortLink(temple) : '';
 
   useEffect(() => {
     setPoster(null);
@@ -182,7 +184,10 @@ const TempleQrDialog = ({ temple, onClose }) => {
             <div className="aspect-[1240/1754] flex items-center justify-center text-[#4A5568]">Creating QR code...</div>
           )}
         </div>
-        <p className="text-xs text-[#4A5568] break-all">{url}</p>
+        <div className="rounded-xl bg-[#FFF9E6] p-3 ring-1 ring-[#F4C430]/60">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">Short link (share on WhatsApp / SMS)</p>
+          <p data-testid="temple-short-link" className="mt-0.5 break-all font-mono text-[15px] font-semibold text-[#721C24]">{url}</p>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Button
             asChild={Boolean(poster)}
@@ -205,7 +210,7 @@ const TempleQrDialog = ({ temple, onClose }) => {
             className="border-2 border-[#721C24] text-[#721C24] hover:bg-[#721C24] hover:text-white"
           >
             <Copy size={16} className="mr-2" />
-            Copy Link
+            Copy Short Link
           </Button>
         </div>
       </DialogContent>

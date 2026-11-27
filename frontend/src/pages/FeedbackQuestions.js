@@ -5,6 +5,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/
 import { Plus, Edit2, Trash2, ArrowUp, ArrowDown, Star, ListChecks, Building2, Globe2, Eye, EyeOff, Sparkles, Filter } from 'lucide-react';
 import { toast } from 'sonner';
 import { ANSWER_LABEL } from '../utils/feedbackI18n';
+import { PageTitle } from '../components/PageHeader';
+import { ClipboardList as PgIcon } from 'lucide-react';
 
 // Super Admin / Admin: the Manual Feedback questions devotees answer on the kiosk and phone,
 // in English, Telugu and Hindi. Admins limited to one temple add questions for their own temple.
@@ -116,10 +118,7 @@ export default function FeedbackQuestions() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="mb-2 text-4xl font-bold tracking-tight sm:text-5xl">Feedback Questions</h1>
-          <p className="text-[#4A5568]">Manual Feedback questions shown on the kiosk and phone in Telugu, English and Hindi. A question can be for every service or only for some services (shown when the devotee taps that service).</p>
-        </div>
+        <PageTitle section="Feedback" icon={PgIcon} title="Feedback Questions" subtitle="Manual Feedback questions shown on the kiosk and phone in Telugu, English and Hindi. A question can be for every service or only for some services (shown when the devotee taps that service)." />
         <Button onClick={() => setForm({ ...BLANK })} data-testid="add-question" className="bg-[#721C24] text-white hover:bg-[#5A161C]">
           <Plus size={20} className="mr-2" /> Add Question
         </Button>

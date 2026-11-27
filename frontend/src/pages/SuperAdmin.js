@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Plus, ShieldCheck, Trash2, Edit2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageTitle } from '../components/PageHeader';
+import { ShieldCheck as PgIcon } from 'lucide-react';
 
 const PERMISSIONS = [
   { key: 'dashboard', label: 'Dashboard' },
@@ -133,10 +135,7 @@ const SuperAdmin = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2 text-[#721C24]">Super Admin</h1>
-          <p className="text-[#4A5568]">Manage admin accounts and sidebar permissions</p>
-        </div>
+        <PageTitle section="Setup" icon={PgIcon} title="Super Admin" subtitle="Manage admin accounts and sidebar permissions" />
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreate} className="bg-[#721C24] hover:bg-[#5A161C] text-white">

@@ -104,3 +104,69 @@
   .qr-card { box-shadow: none !important; border: 1px solid #e5d9c8; }
   body { background: #fff !important; }
 }
+
+/* ===== PRO admin area (Admin / Officer pages) ===== */
+.admin-shell {
+  background:
+    radial-gradient(900px 320px at 100% -80px, rgba(244, 196, 48, 0.14), transparent 70%),
+    radial-gradient(700px 300px at -10% -60px, rgba(114, 28, 36, 0.08), transparent 70%),
+    #F6F2EC;
+}
+.admin-shell :is(h1, h2, h3, h4) {
+  font-family: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+.admin-shell .pro-title {
+  font-size: clamp(1.6rem, 2.4vw, 2rem);
+  line-height: 1.15;
+  font-weight: 800;
+  color: #1f1416;
+}
+.admin-shell .pro-h2,
+.admin-shell h2:not(.pro-title) {
+  font-size: 1.15rem !important;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #1f1416;
+  margin-bottom: 0.15rem;
+}
+.admin-shell h3 {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #1f1416;
+}
+/* cards: soft white surface, hairline ring, small shadow */
+.admin-shell .bg-white.rounded-2xl,
+.admin-shell .bg-white.rounded-xl,
+.admin-shell .rounded-xl.border.bg-card {
+  border: 0;
+  box-shadow: 0 1px 2px rgba(31, 20, 22, 0.04), 0 0 0 1px rgba(31, 20, 22, 0.05);
+}
+.admin-shell [class*="border-t-4"],
+.admin-shell [class*="border-t-2"] {
+  border-top-width: 0 !important;
+}
+/* tables: quiet header, comfortable rows */
+.admin-shell table thead tr {
+  background: #FAF7F2;
+}
+.admin-shell table thead th {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b5b55 !important;
+  white-space: nowrap;
+}
+.admin-shell table tbody tr {
+  border-color: #F0EAE2;
+}
+.admin-shell table tbody tr:hover {
+  background: #FFFAF2;
+}
+/* inputs and selects */
+.admin-shell input:not([type="checkbox"]):not([type="radio"]),
+.admin-shell select,
+.admin-shell textarea {
+  border-radius: 0.75rem;
+}

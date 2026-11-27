@@ -2614,6 +2614,93 @@ def _temple_stats(temple_id: str):
     return stats
 
 
+@app.get("/api/dashboard/overview")
+async def dashboard_overview(days: int = Query(30, ge=7, le=180), current_admin=Depends(get_current_admin)):
+    """PRO dashboard: daily trend (video / manual), status split per temple, ratings, top services, latest feedback.
+    An admin limited to one temple only sees that temple."""
+    scope = _admin_temple_id(current_admin.get('id')) if current_admin.get('role') == 'admin' else None
+    cache_key = f"overview:{scope or 'all'}:{days}"
+    cached = get_cached_response(cache_key)
+    if cached is not None:
+        return cached
+    where, params = ("WHERE f.temple_id = ?", [scope]) if scope else ("", [])
+    and_ = "AND" if scope else "WHERE"
+    ist_today = (datetime.utcnow() + timedelta(minutes=330)).date()
+    start = ist_today - timedelta(days=days - 1)
+    utc_start = datetime.combine(start, datetime.min.time()) - timedelta(minutes=330)
+
+    daily_rows = execute_query(
+        f"""SELECT CAST(DATEADD(MINUTE, 330, f.created_at) AS DATE) AS d,
+                   SUM(CASE WHEN f.feedback_type = 'MANUAL' THEN 1 ELSE 0 END) AS manual,
+                   SUM(CASE WHEN f.feedback_type = 'MANUAL' THEN 0 ELSE 1 END) AS video
+            FROM feedback f {where} {and_} f.created_at >= ?
+            GROUP BY CAST(DATEADD(MINUTE, 330, f.created_at) AS DATE)""",
+        tuple(params + [utc_start]), fetch_all=True,
+    ) or []
+    by_day = {str(r['d']): r for r in daily_rows}
+    daily = []
+    for i in range(days):
+        d = start + timedelta(days=i)
+        r = by_day.get(str(d)) or {}
+        daily.append({"date": d.isoformat(), "video": int(r.get('video') or 0), "manual": int(r.get('manual') or 0)})
+
+    temples = execute_query(
+        f"""SELECT t.name AS name,
+                   COUNT(f.id) AS total,
+                   SUM(CASE WHEN f.status = 'Pending' THEN 1 ELSE 0 END) AS pending,
+                   SUM(CASE WHEN f.status = 'In Progress' THEN 1 ELSE 0 END) AS in_progress,
+                   SUM(CASE WHEN f.status = 'Resolved' THEN 1 ELSE 0 END) AS resolved,
+                   SUM(CASE WHEN f.status = 'Rejected' THEN 1 ELSE 0 END) AS rejected
+            FROM temples t LEFT JOIN feedback f ON f.temple_id = t.id
+            {'WHERE t.id = ?' if scope else ''}
+            GROUP BY t.id, t.name ORDER BY COUNT(f.id) DESC""",
+        tuple([scope]) if scope else None, fetch_all=True,
+    ) or []
+    ratings = execute_query(
+        f"SELECT f.rating AS r, COUNT(*) AS n FROM feedback f {where} {and_} f.rating BETWEEN 1 AND 5 GROUP BY f.rating",
+        tuple(params) if params else None, fetch_all=True,
+    ) or []
+    services = execute_query(
+        f"""SELECT TOP 6 COALESCE(NULLIF(f.service, ''), 'Other') AS name, COUNT(*) AS n
+            FROM feedback f {where} GROUP BY COALESCE(NULLIF(f.service, ''), 'Other') ORDER BY COUNT(*) DESC""",
+        tuple(params) if params else None, fetch_all=True,
+    ) or []
+    recent = execute_query(
+        f"""SELECT TOP 6 f.complaint_id, f.user_name, f.temple_name, f.service, f.rating, f.status, f.feedback_type, f.created_at
+            FROM feedback f {where} ORDER BY f.created_at DESC""",
+        tuple(params) if params else None, fetch_all=True,
+    ) or []
+    today_utc = datetime.combine(ist_today, datetime.min.time()) - timedelta(minutes=330)
+    counts = execute_query(
+        f"""SELECT SUM(CASE WHEN f.created_at >= ? THEN 1 ELSE 0 END) AS today,
+                   SUM(CASE WHEN f.created_at >= ? THEN 1 ELSE 0 END) AS week,
+                   SUM(CASE WHEN f.created_at >= ? AND f.created_at < ? THEN 1 ELSE 0 END) AS prev_week
+            FROM feedback f {where}""",
+        tuple([today_utc, today_utc - timedelta(days=6), today_utc - timedelta(days=13), today_utc - timedelta(days=6)] + params),
+        fetch_one=True,
+    ) or {}
+
+    result = {
+        "days": days,
+        "scoped": bool(scope),
+        "today": int(counts.get('today') or 0),
+        "week": int(counts.get('week') or 0),
+        "prev_week": int(counts.get('prev_week') or 0),
+        "daily": daily,
+        "temples": [{k: (int(v or 0) if k != 'name' else v) for k, v in t.items()} for t in temples],
+        "ratings": {str(i): 0 for i in range(1, 6)} | {str(r['r']): int(r['n']) for r in ratings},
+        "services": [{"name": r['name'], "count": int(r['n'])} for r in services],
+        "recent": [{
+            "complaint_id": r.get('complaint_id'), "devotee": r.get('user_name'), "temple": r.get('temple_name'),
+            "service": r.get('service'), "rating": r.get('rating'), "status": r.get('status') or 'Pending',
+            "type": 'Manual' if r.get('feedback_type') == 'MANUAL' else 'Video',
+            "at": (r['created_at'] + timedelta(minutes=330)).strftime("%d %b, %I:%M %p") if r.get('created_at') else None,
+        } for r in recent],
+    }
+    set_cached_response(cache_key, result, ttl=30)
+    return result
+
+
 @app.get("/api/dashboard/stats")
 async def get_dashboard_stats(current_admin = Depends(get_current_admin)):
     """Alias endpoint for dashboard statistics"""

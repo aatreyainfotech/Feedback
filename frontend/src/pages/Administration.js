@@ -10,6 +10,8 @@ import { Users, Shield, Key, Edit2, Trash2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { roleColorClass, useOfficerRoles } from '../utils/officerRoles';
 import { isSuperAdminUser } from '../components/TempleQrDialog';
+import { PageTitle } from '../components/PageHeader';
+import { Settings as PgIcon } from 'lucide-react';
 
 const Administration = () => {
   const [officers, setOfficers] = useState([]);
@@ -149,10 +151,7 @@ const Administration = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2 text-[#721C24]">Administration</h1>
-          <p className="text-[#4A5568]">Manage roles, permissions, and system settings</p>
-        </div>
+        <PageTitle section="Setup" icon={PgIcon} title="Administration" subtitle="Manage roles, permissions, and system settings" />
         
         {canManage && (
         <Dialog open={addOpen} onOpenChange={setAddOpen}>

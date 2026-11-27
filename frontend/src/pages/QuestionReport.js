@@ -3,6 +3,7 @@ import api from '../utils/api';
 import { toast } from 'sonner';
 import { ListChecks, Download, Printer, Star, AlertTriangle, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { ANSWERS, ANSWER_COLOR, ANSWER_LABEL } from '../utils/feedbackI18n';
+import { PageTitle } from '../components/PageHeader';
 
 // Question-wise Report: for each feedback question, how many devotees answered
 // Excellent / Good / Average / Poor (or 1-5 stars), with the Poor answers listed for follow-up.
@@ -195,13 +196,7 @@ export default function QuestionReport() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.25em] text-[#C2410C]">Reports</p>
-          <h1 className="mb-1 flex items-center gap-3 text-4xl font-bold tracking-tight sm:text-5xl"><ListChecks className="h-9 w-9 text-[#721C24]" /> Question-wise Report</h1>
-          <p className="text-[#4A5568]">
-            {period}{templeName ? ` · ${templeName}` : data?.scoped ? ' · your temple' : ' · all temples'}{service ? ` · ${service}` : ''}
-          </p>
-        </div>
+        <PageTitle section="Reports" icon={ListChecks} title="Question-wise Report" subtitle={<>{period}{templeName ? ` · ${templeName}` : data?.scoped ? ' · your temple' : ' · all temples'}{service ? ` · ${service}` : ''}</>} />
         <div className="flex gap-2 print:hidden">
           <button onClick={() => window.print()} className="inline-flex h-11 items-center gap-2 rounded-xl border-2 border-[#721C24] bg-white px-4 font-semibold text-[#721C24] hover:bg-[#FFFAF2]"><Printer size={18} /> Print / PDF</button>
           <button onClick={csv} disabled={!qs.length} className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#721C24] px-4 font-semibold text-white hover:bg-[#5A161C] disabled:opacity-50"><Download size={18} /> Excel (CSV)</button>

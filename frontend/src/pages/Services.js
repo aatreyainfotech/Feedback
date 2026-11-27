@@ -6,6 +6,8 @@ import { Label } from '../components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Plus, Trash2, Edit2, AlertTriangle, Tag } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageTitle } from '../components/PageHeader';
+import { List as PgIcon } from 'lucide-react';
 
 const serviceIcons = {
   'Annadhanam': '🍚',
@@ -135,10 +137,7 @@ const Services = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">Services</h1>
-          <p className="text-[#4A5568]">Feedback services, grouped by category</p>
-        </div>
+        <PageTitle section="Setup" icon={PgIcon} title="Services" subtitle="Feedback services, grouped by category" />
         <Button onClick={() => setForm({ ...BLANK })} data-testid="add-service-button" className="bg-[#721C24] hover:bg-[#5A161C] text-white">
           <Plus size={20} className="mr-2" />
           Add Service

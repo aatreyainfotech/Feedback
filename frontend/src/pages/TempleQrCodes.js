@@ -4,6 +4,8 @@ import { Button } from '../components/ui/button';
 import TempleQrDialog, { isSuperAdminUser, renderTempleQr } from '../components/TempleQrDialog';
 import { QrCode } from 'lucide-react';
 import { toast } from 'sonner';
+import { PageTitle } from '../components/PageHeader';
+import { QrCode as PgIcon } from 'lucide-react';
 
 const TempleQrCard = ({ temple, onOpen }) => {
   const [preview, setPreview] = useState(null);
@@ -59,13 +61,7 @@ const TempleQrCodes = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <QrCode className="text-[#721C24]" size={36} />
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#721C24]">Temple QR Codes</h1>
-          <p className="text-[#4A5568] mt-1">
-            Print each temple's poster and display it there. Devotees scan it to give feedback for that temple on their own phone.
-          </p>
-        </div>
+                <PageTitle section="Setup" icon={PgIcon} title="Temple QR Codes" subtitle="Print each temple's poster and display it there. Devotees scan it to give feedback for that temple on their own phone." />
       </div>
 
       {temples.length === 0 ? (

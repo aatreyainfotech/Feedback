@@ -9,6 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Plus, Trash2, Edit, Upload, QrCode } from 'lucide-react';
 import TempleQrDialog, { isSuperAdminUser } from '../components/TempleQrDialog';
 import { toast } from 'sonner';
+import { PageTitle } from '../components/PageHeader';
+import { Building2 as PgIcon } from 'lucide-react';
 
 const Temples = () => {
   const [temples, setTemples] = useState([]);
@@ -138,10 +140,7 @@ const Temples = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight mb-2">Temples</h1>
-          <p className="text-[#4A5568]">Manage temple locations and services</p>
-        </div>
+        <PageTitle section="Setup" icon={PgIcon} title="Temples" subtitle="Manage temple locations and services" />
 
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
