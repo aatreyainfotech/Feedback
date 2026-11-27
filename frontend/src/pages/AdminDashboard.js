@@ -23,15 +23,15 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 function Kpi({ icon: Icon, label, value, sub, accent = '#721C24', to }) {
   const body = (
-    <div className="group h-full rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/[0.04] transition hover:-translate-y-0.5 hover:shadow-md">
+    <div className="group h-full rounded-2xl bg-white p-4 sm:p-5 shadow-sm ring-1 ring-black/[0.04] transition hover:-translate-y-0.5 hover:shadow-md">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[12px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${accent}14`, color: accent }}>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 sm:text-[12px]">{label}</p>
+        <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex" style={{ background: `${accent}14`, color: accent }}>
           <Icon size={20} strokeWidth={1.8} />
         </span>
       </div>
-      <p className="mt-1 text-[32px] font-extrabold leading-none tracking-tight text-slate-900 tabular-nums">{value}</p>
-      {sub && <div className="mt-2 text-[13px] text-slate-500">{sub}</div>}
+      <p className="mt-1 text-[26px] sm:text-[32px] font-extrabold leading-none tracking-tight text-slate-900 tabular-nums">{value}</p>
+      {sub && <div className="mt-2 text-[12px] text-slate-500 sm:text-[13px]">{sub}</div>}
     </div>
   );
   return to ? <Link to={to} className="block h-full">{body}</Link> : body;
@@ -107,7 +107,7 @@ const AdminDashboard = () => {
     return (
       <div className="space-y-6">
         <div className="h-16 w-72 animate-pulse rounded-2xl bg-white/70" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-36 animate-pulse rounded-2xl bg-white/70" />)}</div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-36 animate-pulse rounded-2xl bg-white/70" />)}</div>
         <div className="h-80 animate-pulse rounded-2xl bg-white/70" />
       </div>
     );
@@ -152,7 +152,7 @@ const AdminDashboard = () => {
       />
 
       {/* KPI row */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Kpi icon={MessageSquare} label="Total feedback" value={n(total)} to="/admin/feedback"
           sub={ov ? <span><b className="text-slate-800">{n(ov.today)}</b> today · <b className="text-slate-800">{n(wk)}</b> last 7 days</span> : null} />
         <Kpi icon={Clock} label="Open complaints" value={n(open)} accent="#B45309" to="/admin/feedback"
