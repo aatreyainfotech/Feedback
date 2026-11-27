@@ -3869,9 +3869,15 @@ async def feedback_question_report(
         tuple(params), fetch_all=True,
     ) or []
     qrows = execute_query(
-        "SELECT id, label, question_en, question_te, answer_type, display_order, is_active FROM feedback_questions ORDER BY display_order",
+        "SELECT id, label, question_en, question_te, answer_type, display_order, is_active, temple_id, service_ids "
+        "FROM feedback_questions ORDER BY display_order",
         fetch_all=True,
     ) or []
+    # Ids of the chosen service (names can repeat across categories), to show only the questions asked for it.
+    service_ids = set()
+    if service:
+        service_ids = {str(r['id']).lower() for r in (execute_query(
+            "SELECT id FROM services WHERE LOWER(LTRIM(RTRIM(name))) = LOWER(LTRIM(RTRIM(?)))", (service,), fetch_all=True) or [])}
 
     def bucket():
         return {"choice": {k: 0 for k in CHOICE_ANSWERS}, "stars": {str(k): 0 for k in range(1, 6)}, "feedbacks": 0, "low": []}
@@ -3896,8 +3902,16 @@ async def feedback_question_report(
     questions = []
     for q in qrows:
         b = qs.pop(str(q['id']).lower(), None)
-        if b is None and not q['is_active']:
-            continue
+        if b is None:
+            # no answers in this period: list it only if devotees of this temple / service are asked this question
+            if not q['is_active']:
+                continue
+            q_temple = str(q.get('temple_id') or '').strip().lower()
+            if temple_id and q_temple and q_temple != str(temple_id).lower():
+                continue
+            q_services = _split_service_ids(q.get('service_ids'))
+            if service and q_services and not (service_ids & set(q_services)):
+                continue
         questions.append({
             "question_id": str(q['id']), "label": q['label'], "question": q['question_en'], "question_te": q.get('question_te'),
             "answer_type": q['answer_type'], "is_active": bool(q['is_active']), **(b or bucket()),
