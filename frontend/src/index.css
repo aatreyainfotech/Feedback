@@ -64,3 +64,43 @@
     font-size: 14px;
   }
 }
+/* PRO sidebar (Admin / Officer portals) */
+.pro-sidebar {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(244, 196, 48, 0.14), transparent 60%),
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0) 0 0 / 18px 18px,
+    linear-gradient(180deg, #7A1E28 0%, #5A121B 45%, #3B0A10 100%);
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18);
+}
+@media print {
+  .pro-sidebar { display: none !important; }
+}
+
+/* PRO login */
+.login-brand {
+  background:
+    radial-gradient(80% 60% at 90% 10%, rgba(244, 196, 48, 0.22), transparent 60%),
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.06) 1px, transparent 0) 0 0 / 20px 20px,
+    linear-gradient(150deg, #8B2330 0%, #5A121B 50%, #2E070C 100%);
+}
+.login-brand::after {
+  content: "";
+  position: absolute;
+  right: -120px;
+  bottom: -120px;
+  width: 420px;
+  height: 420px;
+  border-radius: 9999px;
+  border: 2px solid rgba(244, 196, 48, 0.18);
+  box-shadow: 0 0 0 40px rgba(244, 196, 48, 0.05), 0 0 0 90px rgba(244, 196, 48, 0.03);
+}
+.login-card-head {
+  background:
+    radial-gradient(60% 120% at 100% 0%, rgba(244, 196, 48, 0.25), transparent 60%),
+    linear-gradient(135deg, #8B2330, #4A1016);
+}
+
+@media print {
+  .qr-card { box-shadow: none !important; border: 1px solid #e5d9c8; }
+  body { background: #fff !important; }
+}

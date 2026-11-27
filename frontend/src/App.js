@@ -7,6 +7,7 @@ import Temples from "./pages/Temples";
 import Officers from "./pages/Officers";
 import Services from "./pages/Services";
 import FeedbackQuestions from "./pages/FeedbackQuestions";
+import QuestionReport from './pages/QuestionReport';
 import FeedbackAnalytics from "./pages/FeedbackAnalytics";
 import FeedbackMonitoring from "./pages/FeedbackMonitoring";
 import WhatsAppLogs from "./pages/WhatsAppLogs";
@@ -69,6 +70,7 @@ function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="feedback-questions" element={<FeedbackQuestions />} />
             <Route path="feedback-analytics" element={<FeedbackAnalytics />} />
+            <Route path="question-report" element={<QuestionReport />} />
             <Route path="administration" element={<Administration />} />
             <Route path="super-admin" element={<SuperAdmin />} />
             <Route path="qr-codes" element={<TempleQrCodes />} />

@@ -190,8 +190,13 @@ def get_media_type(file_path: str) -> str:
     return 'application/octet-stream'
 
 
+# Set STORE_UPLOAD_BLOBS=true only on hosts without a lasting disk (old Azure App Service).
+# On AWS the file stays on the server disk; the database keeps only its details, so videos do not grow the database.
+STORE_UPLOAD_BLOBS = os.environ.get('STORE_UPLOAD_BLOBS', 'false').strip().lower() in ('1', 'true', 'yes')
+
+
 def save_upload_record(file_path: str, original_filename: str, file_ext: str, file_size: int, uploaded_by: Optional[str], file_content: bytes):
-    """Persist upload metadata and a durable SQL copy for Azure retention."""
+    """Persist upload metadata (and, only when STORE_UPLOAD_BLOBS is on, a SQL copy of the file)."""
     normalized_path = normalize_upload_path(file_path)
     execute_query(
         """INSERT INTO file_uploads (
@@ -205,7 +210,7 @@ def save_upload_record(file_path: str, original_filename: str, file_ext: str, fi
             file_ext,
             file_size,
             uploaded_by,
-            pyodbc.Binary(file_content),
+            pyodbc.Binary(file_content) if STORE_UPLOAD_BLOBS else None,
         )
     )
 
@@ -1149,18 +1154,40 @@ async def login_help():
         "message": "Use POST /api/auth/login with JSON {\"email\":..., \"password\":...} to authenticate"
     }
 
+def _login_match(table: str, identifier: str, password: str) -> Optional[dict]:
+    """Account in `table` whose email - or 10-digit mobile number - and password match."""
+    ident = (identifier or '').strip()
+    if not ident or not password:
+        return None
+    if '@' in ident:
+        rows = execute_query(f"SELECT * FROM {table} WHERE email = ?", (ident,), fetch_all=True) or []
+    else:
+        try:
+            mobile = normalize_mobile(ident)
+        except HTTPException:
+            return None
+        if not mobile:
+            return None
+        rows = execute_query(f"SELECT * FROM {table} WHERE mobile = ? ORDER BY created_at ASC", (mobile,), fetch_all=True) or []
+    for row in rows:
+        try:
+            if row.get('password') and verify_password(password, row['password']):
+                return row
+        except Exception:
+            continue
+    return None
+
+
+LOGIN_FAILED = "Invalid email / mobile number or password"
+
+
 @app.post("/api/auth/login")
 @app.post("/api/auth/admin/login")
 async def login(user_data: UserLogin):
-    """Admin / Super Admin login"""
-    user = execute_query(
-        "SELECT * FROM users WHERE email = ?",
-        (user_data.email,),
-        fetch_one=True
-    )
-    
-    if not user or not verify_password(user_data.password, user['password']):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    """Admin / Super Admin login (email or mobile number)"""
+    user = _login_match('users', user_data.email, user_data.password)
+    if not user:
+        raise HTTPException(status_code=401, detail=LOGIN_FAILED)
     
     role = user.get('role') or 'admin'
     raw_perms = user.get('permissions') if isinstance(user, dict) else None
@@ -1190,6 +1217,7 @@ async def login(user_data: UserLogin):
         "user": {
             "id": str(user['id']),
             "email": user['email'],
+            "username": user.get('username'),
             "role": role,
             "permissions": permissions,
             "temple_id": admin_temple_id,
@@ -1199,15 +1227,10 @@ async def login(user_data: UserLogin):
 
 @app.post("/api/auth/officer/login")
 async def officer_login(user_data: UserLogin):
-    """Officer login"""
-    officer = execute_query(
-        "SELECT * FROM officers WHERE email = ?",
-        (user_data.email,),
-        fetch_one=True
-    )
-    
-    if not officer or not verify_password(user_data.password, officer['password']):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    """Officer login (email or mobile number)"""
+    officer = _login_match('officers', user_data.email, user_data.password)
+    if not officer:
+        raise HTTPException(status_code=401, detail=LOGIN_FAILED)
     
     access_token = create_access_token(
         data={"sub": str(officer['id']), "role": "officer"}
@@ -3694,6 +3717,118 @@ async def feedback_analytics(
         "years": [{"year": y, **b} for y, b in sorted(years.items())],
         "temple_options": [] if scope else sorted(
             [{"id": k, "name": v} for k, v in temple_names.items()], key=lambda x: x["name"]),
+    }
+
+
+@app.get("/api/feedback-question-report")
+async def feedback_question_report(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    temple_id: Optional[str] = None,
+    service: Optional[str] = None,
+    current_admin=Depends(get_current_admin),
+    authorization: str = Header(None),
+):
+    """Question-wise report: for each question, how many devotees chose Excellent / Good / Average / Poor
+    (or 1-5 stars) between two dates (IST), for one temple and/or one service, plus the low answers to follow up."""
+    scope = admin_scope_from_header(authorization)
+    if scope:
+        temple_id = scope
+    ist_today = (datetime.utcnow() + timedelta(minutes=330)).date()
+
+    def day(v, fallback):
+        try:
+            return datetime.strptime(v, "%Y-%m-%d").date() if v else fallback
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Dates must be YYYY-MM-DD")
+
+    d_to = day(date_to, ist_today)
+    d_from = day(date_from, d_to.replace(day=1))
+    if d_from > d_to:
+        d_from, d_to = d_to, d_from
+    # IST day boundaries -> UTC (answers are stored in UTC)
+    utc_from = datetime.combine(d_from, datetime.min.time()) - timedelta(minutes=330)
+    utc_to = datetime.combine(d_to + timedelta(days=1), datetime.min.time()) - timedelta(minutes=330)
+
+    where = ["a.created_at >= ?", "a.created_at < ?"]
+    params = [utc_from, utc_to]
+    if temple_id:
+        where.append("LOWER(a.temple_id) = LOWER(?)")
+        params.append(temple_id)
+    if service:
+        where.append("f.service = ?")
+        params.append(service)
+    join = "FROM feedback_answers a LEFT JOIN feedback f ON f.id = TRY_CONVERT(UNIQUEIDENTIFIER, a.feedback_id)"
+    w = " AND ".join(where)
+
+    counts = execute_query(
+        f"SELECT a.question_id, a.answer_type, a.answer, COUNT(*) AS n {join} WHERE {w} "
+        "GROUP BY a.question_id, a.answer_type, a.answer",
+        tuple(params), fetch_all=True,
+    ) or []
+    fb_total = execute_query(
+        f"SELECT COUNT(DISTINCT a.feedback_id) AS n {join} WHERE {w}", tuple(params), fetch_one=True,
+    ) or {}
+    per_q = execute_query(
+        f"SELECT a.question_id, COUNT(DISTINCT a.feedback_id) AS n {join} WHERE {w} GROUP BY a.question_id",
+        tuple(params), fetch_all=True,
+    ) or []
+    low = execute_query(
+        f"""SELECT TOP 500 a.question_id, a.answer_type, a.answer, a.created_at,
+                   f.complaint_id, f.user_name, f.user_mobile, f.service, f.temple_name, f.status
+            {join} WHERE {w} AND ((a.answer_type = 'CHOICE' AND a.answer = 'POOR')
+                                  OR (a.answer_type = 'STARS' AND a.answer IN ('1', '2')))
+            ORDER BY a.created_at DESC""",
+        tuple(params), fetch_all=True,
+    ) or []
+    qrows = execute_query(
+        "SELECT id, label, question_en, question_te, answer_type, display_order, is_active FROM feedback_questions ORDER BY display_order",
+        fetch_all=True,
+    ) or []
+
+    def bucket():
+        return {"choice": {k: 0 for k in CHOICE_ANSWERS}, "stars": {str(k): 0 for k in range(1, 6)}, "feedbacks": 0, "low": []}
+
+    qs = {}
+    for r in counts:
+        b = qs.setdefault(str(r['question_id']).lower(), bucket())
+        key = "stars" if r['answer_type'] == 'STARS' else "choice"
+        b[key][str(r['answer'])] = b[key].get(str(r['answer']), 0) + r['n']
+    for r in per_q:
+        qs.setdefault(str(r['question_id']).lower(), bucket())["feedbacks"] = r['n']
+    for r in low:
+        b = qs.setdefault(str(r['question_id']).lower(), bucket())
+        when = r['created_at'] + timedelta(minutes=330) if r.get('created_at') else None
+        b["low"].append({
+            "answer": r['answer'], "answer_type": r['answer_type'],
+            "complaint_id": r.get('complaint_id'), "devotee": r.get('user_name'), "mobile": r.get('user_mobile'),
+            "service": r.get('service'), "temple": r.get('temple_name'), "status": r.get('status'),
+            "date": when.strftime("%d %b %Y, %I:%M %p") if when else None,
+        })
+
+    questions = []
+    for q in qrows:
+        b = qs.pop(str(q['id']).lower(), None)
+        if b is None and not q['is_active']:
+            continue
+        questions.append({
+            "question_id": str(q['id']), "label": q['label'], "question": q['question_en'], "question_te": q.get('question_te'),
+            "answer_type": q['answer_type'], "is_active": bool(q['is_active']), **(b or bucket()),
+        })
+
+    temple_names = execute_query("SELECT id, name FROM temples", fetch_all=True) or []
+    services = execute_query(
+        "SELECT DISTINCT service FROM feedback WHERE service IS NOT NULL AND service <> '' ORDER BY service", fetch_all=True,
+    ) or []
+    return {
+        "date_from": d_from.isoformat(), "date_to": d_to.isoformat(),
+        "temple_id": temple_id, "service": service, "scoped": bool(scope),
+        "answers": CHOICE_ANSWERS,
+        "feedbacks": (fb_total or {}).get('n', 0) or 0,
+        "questions": questions,
+        "temple_options": [] if scope else sorted(
+            [{"id": str(t['id']).lower(), "name": t['name']} for t in temple_names], key=lambda x: x["name"] or ""),
+        "service_options": [r['service'] for r in services],
     }
 
 

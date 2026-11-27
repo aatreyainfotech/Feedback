@@ -292,12 +292,14 @@ const PublicFeedbackSubmit = () => {
         const wm = createWatermarkStream(videoPreviewRef.current, stream, { title: templeName, service: formData.service });
         if (wm) { recordStream = wm.stream; watermarkRef.current = wm; }
       } catch { /* record without the watermark */ }
+      // Small files: ~0.8 Mbit/s video + 64 kbit/s audio = about 6 MB for the full 60 seconds (keeps server storage low).
+      const recOpts = { videoBitsPerSecond: 800000, audioBitsPerSecond: 64000, ...(supportedMime ? { mimeType: supportedMime } : {}) };
       let mediaRecorder;
       try {
-        mediaRecorder = supportedMime ? new MediaRecorder(recordStream, { mimeType: supportedMime }) : new MediaRecorder(recordStream);
+        mediaRecorder = new MediaRecorder(recordStream, recOpts);
       } catch {
         watermarkRef.current?.stop(); watermarkRef.current = null;
-        mediaRecorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
+        mediaRecorder = new MediaRecorder(stream, recOpts);
       }
       
       const chunks = [];
