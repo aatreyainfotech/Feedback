@@ -3013,6 +3013,13 @@ async def get_file(file_path: str, request: Request):
             return build_blob_response(normalized_path, bytes(blob_record['file_blob']), request)
         raise
 
+    # ?download=1[&name=<feedback id>] -> save the file instead of playing it in the browser
+    if str(request.query_params.get('download', '')).lower() in ('1', 'true', 'yes'):
+        base = re.sub(r'[^A-Za-z0-9_-]', '', str(request.query_params.get('name') or ''))[:60]
+        ext = os.path.splitext(full_path)[1].lower()
+        filename = f"{base or os.path.splitext(os.path.basename(full_path))[0]}{ext}"
+        return FileResponse(full_path, media_type=media_type, filename=filename)
+
     file_size = os.path.getsize(full_path)
     range_header = request.headers.get('range')
 

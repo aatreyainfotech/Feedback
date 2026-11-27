@@ -5,7 +5,7 @@ import { Textarea } from '../components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { MessageSquare, CheckCircle, Clock, Play, Star, ClipboardList } from 'lucide-react';
+import { MessageSquare, CheckCircle, Clock, Play, Star, ClipboardList, Download } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import VideoWatermark from '../components/VideoWatermark';
@@ -353,7 +353,18 @@ const OfficerDashboard = () => {
                 <ManualAnswers feedbackId={selectedFeedback.id} />
               ) : (
               <>
-              <p className="text-xs text-gray-500">Source: {videoSrc || 'no video path found'}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-slate-500">{videoSrc ? 'Devotee video (with temple name, date and time on it)' : 'No video found for this feedback'}</p>
+                {videoSrc && (
+                  <a
+                    href={`${videoSrc}?download=1&name=${encodeURIComponent(selectedFeedback.complaint_id || 'feedback-video')}`}
+                    data-testid="video-download"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#721C24] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#5A161C]"
+                  >
+                    <Download size={17} /> Download video
+                  </a>
+                )}
+              </div>
               {videoSrc ? (
                 <div className="bg-slate-900 rounded-lg overflow-hidden aspect-video relative">
                   <video
