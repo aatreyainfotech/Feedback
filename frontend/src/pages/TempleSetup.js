@@ -21,15 +21,15 @@ const TempleSetup = () => {
     for (const apiBase of candidates) {
       try {
         // Allow up to 60s per candidate so Azure SQL can wake from auto-pause on the first request.
-        const response = await axios.get(`${apiBase}/temples`, { timeout: 60000 });
-        const temple = response.data.find(
-          (t) => t.email && t.email.toLowerCase() === templeEmail.toLowerCase()
-        );
-
+        // The server checks the e-mail; temple e-mail addresses are no longer sent to kiosks.
+        const response = await axios.post(`${apiBase}/register-tablet`, { email: templeEmail.trim() }, { timeout: 60000 });
+        const d = response.data || {};
+        if (!d.temple_id) throw new Error('Not the feedback API'); // e.g. a web server answering with a page: try the next address
         const backendBase = apiBase.replace(/\/api$/, '');
         setBackendUrlOverride(backendBase);
-        return temple;
+        return { id: d.temple_id, name: d.temple_name, email: templeEmail.trim(), location: d.location, logo_path: d.logo_path };
       } catch (error) {
+        if (error.response?.status === 404) return null; // reached the server: e-mail not registered
         lastError = error;
       }
     }

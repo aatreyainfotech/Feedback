@@ -75,7 +75,10 @@ ACTIVE_DB_CONNECTION_STRING: Optional[str] = None
 ACTIVE_DB_TARGET: Optional[str] = None
 
 # JWT Configuration
-SECRET_KEY = os.environ.get('JWT_SECRET', 'temple_feedback_secret_key_2026')
+# No built-in default: a default key in the source code would let anyone make a valid login token.
+SECRET_KEY = os.environ.get('JWT_SECRET') or ''
+if len(SECRET_KEY) < 32:
+    raise RuntimeError('JWT_SECRET must be set (at least 32 characters)')
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 hours
 
@@ -1615,12 +1618,23 @@ async def delete_admin(admin_id: str, current_superadmin = Depends(get_current_s
 # TEMPLE ENDPOINTS
 # =====================================================
 
+def _is_admin_token(authorization: Optional[str]) -> bool:
+    return _token_payload(authorization).get("role") in ("admin", "superadmin")
+
+
 @app.get("/api/temples")
 async def get_temples(authorization: str = Header(None)):
-    """Get all temples (an admin limited to one temple gets only that temple)."""
+    """Get all temples (an admin limited to one temple gets only that temple).
+    Without an admin login (kiosk, devotee phone) the temple e-mail addresses are left out."""
+    if not _is_admin_token(authorization):
+        return [{k: v for k, v in t.items() if k != 'email'} for t in _all_temples()]
     scope = admin_scope_from_header(authorization)
     if scope:
-        return [t for t in await get_temples(None) if _same_id(t['id'], scope)]
+        return [t for t in _all_temples() if _same_id(t['id'], scope)]
+    return _all_temples()
+
+
+def _all_temples():
     cache_key = "temples:list"
     cached = get_cached_response(cache_key)
     if cached is not None:
@@ -1665,8 +1679,8 @@ async def create_temple(temple: TempleCreate, current_admin = Depends(get_curren
     }
 
 @app.get("/api/temples/{temple_id}")
-async def get_temple(temple_id: str):
-    """Get temple by ID"""
+async def get_temple(temple_id: str, authorization: str = Header(None)):
+    """Get temple by ID (the e-mail address only with an admin login)"""
     temple = execute_query("SELECT * FROM temples WHERE id = ?", (temple_id,), fetch_one=True)
     if not temple:
         raise HTTPException(status_code=404, detail="Temple not found")
@@ -1675,7 +1689,7 @@ async def get_temple(temple_id: str):
         "id": str(temple['id']),
         "name": temple['name'],
         "location": temple['location'],
-        "email": temple['email'],
+        "email": temple['email'] if _is_admin_token(authorization) else None,
         "logo_path": temple['logo_path'],
         "officer_id": str(temple['officer_id']) if temple['officer_id'] else None,
         "created_at": temple['created_at'].isoformat() if temple['created_at'] else None
@@ -1773,6 +1787,8 @@ async def register_tablet(data: RegisterTablet):
     return {
         "temple_id": str(temple['id']),
         "temple_name": temple['name'],
+        "location": temple['location'],
+        "logo_path": temple['logo_path'],
         "message": "Tablet registered successfully"
     }    
 
@@ -1894,11 +1910,15 @@ async def delete_officer_role_def(role_key: str, current_superadmin = Depends(ge
 
 
 @app.get("/api/officers")
-async def get_officers(authorization: str = Header(None)):
-    """Get all officers (an admin limited to one temple gets only that temple's officers)."""
+async def get_officers(authorization: str = Header(None), current_admin=Depends(get_current_admin)):
+    """Get all officers - admin login required (an admin limited to one temple gets only that temple's officers)."""
     scope = admin_scope_from_header(authorization)
     if scope:
-        return [o for o in await get_officers(None) if _same_id(o['temple_id'], scope)]
+        return [o for o in _all_officers() if _same_id(o['temple_id'], scope)]
+    return _all_officers()
+
+
+def _all_officers():
     cache_key = "officers:list"
     cached = get_cached_response(cache_key)
     if cached is not None:
@@ -2194,8 +2214,9 @@ async def get_feedback(
     limit: Optional[int] = Query(None, ge=1, le=FEEDBACK_QUERY_LIMIT_MAX),
     offset: int = Query(0, ge=0),
     authorization: str = Header(None),
+    current_admin=Depends(get_current_admin),
 ):
-    """Get feedback quickly with optional filters and pagination."""
+    """Get feedback quickly with optional filters and pagination (admin login required)."""
     scope = admin_scope_from_header(authorization)
     if scope:
         temple_id = scope  # an admin limited to one temple sees only that temple's feedback
@@ -2299,9 +2320,31 @@ async def get_display_live_feed(limit: int = Query(12, ge=1, le=50)):
         fetch_all=True,
     )
 
-    payload = [serialize_feedback_item(row) for row in rows]
+    payload = [_public_feed_item(serialize_feedback_item(row)) for row in rows]
     set_cached_response(cache_key, payload, ttl=5)
     return payload
+
+
+def _short_name(name) -> str:
+    """'Ramesh Kumar' -> 'Ramesh K.' (the public screen does not show full names)."""
+    parts = str(name or '').split()
+    if not parts:
+        return ''
+    return parts[0] + (f" {parts[1][0].upper()}." if len(parts) > 1 else '')
+
+
+def _public_feed_item(item: dict) -> dict:
+    return {
+        "id": item.get("id"),
+        "complaint_id": item.get("complaint_id"),
+        "temple_name": item.get("temple_name"),
+        "service": item.get("service"),
+        "rating": item.get("rating"),
+        "status": item.get("status"),
+        "user_name": _short_name(item.get("user_name")),
+        "has_video": bool(item.get("video_url") or item.get("video_path")),
+        "created_at": item.get("created_at"),
+    }
 
 @app.post("/api/feedback")
 async def create_feedback(feedback: FeedbackCreate):
