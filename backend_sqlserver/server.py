@@ -12,7 +12,9 @@ from pydantic import BaseModel, Field, ConfigDict
 from starlette.middleware.gzip import GZipMiddleware
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
-from jose import JWTError, jwt
+import jwt  # PyJWT (python-jose had unfixed advisories); same HS256 tokens
+from jwt import PyJWTError as JWTError
+from contextlib import asynccontextmanager
 import bcrypt
 import pyodbc
 import uuid
@@ -169,6 +171,47 @@ def resolve_existing_upload_path(file_path: str) -> tuple[str, str]:
             return normalized, candidate
 
     raise HTTPException(status_code=404, detail="File not found")
+
+
+def sniff_upload(content: bytes) -> Optional[str]:
+    """Real file type from the first bytes (the file name and browser type can be anything)."""
+    head = content[:16]
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):  # EBML: WebM / Matroska (browser recordings)
+        return ".webm"
+    if head[4:8] == b"ftyp":  # MP4 / MOV (iPhone recordings)
+        return ".mov" if head[8:10] == b"qt" else ".mp4"
+    return None
+
+
+IMAGE_KINDS = (".png", ".jpg", ".gif", ".webp")
+VIDEO_KINDS = (".webm", ".mp4", ".mov")
+
+
+def checked_upload_ext(content: bytes, allowed: tuple, what: str) -> str:
+    kind = sniff_upload(content)
+    if kind not in allowed:
+        raise HTTPException(status_code=400, detail=f"Not a valid {what} file")
+    return kind
+
+
+def require_admin_token(authorization: Optional[str]) -> dict:
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Login required")
+    try:
+        payload = jwt.decode(authorization.replace("Bearer ", ""), SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    if payload.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return payload
 
 
 def get_media_type(file_path: str) -> str:
@@ -484,7 +527,36 @@ def build_blob_response(file_path: str, file_content: bytes, request: Request):
     return Response(content=file_content, media_type=media_type, headers=headers)
 
 # Initialize FastAPI
-app = FastAPI(title="Temple Feedback System API", version="2.0.0")
+_docs_on = os.environ.get('ENABLE_API_DOCS', '').strip().lower() in ('1', 'true', 'yes')
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    await startup()
+    yield
+
+
+app = FastAPI(
+    title="Temple Feedback System API", version="2.0.0", lifespan=_lifespan,
+    # The endpoint list is not published on the live server (pre-audit, 28 Nov 2026).
+    docs_url="/docs" if _docs_on else None,
+    redoc_url="/redoc" if _docs_on else None,
+    openapi_url="/openapi.json" if _docs_on else None,
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if not request.url.path.startswith("/api/files/"):
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    else:
+        response.headers.setdefault("Content-Security-Policy", "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+    return response
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 # CORS Configuration
@@ -1157,6 +1229,22 @@ async def login_help():
         "message": "Use POST /api/auth/login with JSON {\"email\":..., \"password\":...} to authenticate"
     }
 
+def _account_rows(table: str, identifier: str) -> list:
+    """Accounts in `table` with this email - or 10-digit mobile number."""
+    ident = (identifier or '').strip()
+    if not ident:
+        return []
+    if '@' in ident:
+        return execute_query(f"SELECT * FROM {table} WHERE email = ?", (ident,), fetch_all=True) or []
+    try:
+        mobile = normalize_mobile(ident)
+    except HTTPException:
+        return []
+    if not mobile:
+        return []
+    return execute_query(f"SELECT * FROM {table} WHERE mobile = ? ORDER BY created_at ASC", (mobile,), fetch_all=True) or []
+
+
 def _login_match(table: str, identifier: str, password: str) -> Optional[dict]:
     """Account in `table` whose email - or 10-digit mobile number - and password match."""
     ident = (identifier or '').strip()
@@ -1183,12 +1271,74 @@ def _login_match(table: str, identifier: str, password: str) -> Optional[dict]:
 
 LOGIN_FAILED = "Invalid email / mobile number or password"
 
+# Wrong-password limit: 5 failures for one account name, or 30 from one address, lock it for 15 minutes.
+import sqlite3, tempfile
+LOGIN_LIMIT_DB = os.environ.get('LOGIN_LIMIT_DB') or os.path.join(tempfile.gettempdir(), 'fb_login_limit.sqlite')
+LOGIN_MAX_PER_ACCOUNT, LOGIN_MAX_PER_IP, LOGIN_LOCK_SECONDS = 5, 30, 15 * 60
+LOGIN_LOCKED = "Too many wrong attempts. Please try again after 15 minutes or use Forgot password."
+
+
+def _limit_db():
+    con = sqlite3.connect(LOGIN_LIMIT_DB, timeout=5)
+    con.execute("CREATE TABLE IF NOT EXISTS fails (k TEXT PRIMARY KEY, n INTEGER, first REAL)")
+    return con
+
+
+def _client_ip(request: Request) -> str:
+    # nginx in front sets X-Real-IP; the app listens only on 127.0.0.1
+    return (request.headers.get('x-real-ip') or (request.client.host if request.client else '') or '?').strip()
+
+
+def _limit_keys(request: Request, identifier: str):
+    return ["acct:" + (identifier or '').strip().lower(), "ip:" + _client_ip(request)]
+
+
+def login_check_locked(request: Request, identifier: str):
+    try:
+        con = _limit_db()
+        with con:
+            con.execute("DELETE FROM fails WHERE first < ?", (time.time() - LOGIN_LOCK_SECONDS,))
+            for key, limit in zip(_limit_keys(request, identifier), (LOGIN_MAX_PER_ACCOUNT, LOGIN_MAX_PER_IP)):
+                row = con.execute("SELECT n FROM fails WHERE k = ?", (key,)).fetchone()
+                if row and row[0] >= limit:
+                    raise HTTPException(status_code=429, detail=LOGIN_LOCKED)
+        con.close()
+    except sqlite3.Error as exc:
+        logger.warning("login limit store unavailable: %s", exc)
+
+
+def login_should_count(table: str, identifier: str) -> bool:
+    """The login page tries the admin login, then the officer login, with the same details. A failure counts
+    once: at the table that has the account, or - for an unknown name - at the officer login (the last step)."""
+    if _account_rows(table, identifier):
+        return True
+    return table == 'officers' and not _account_rows('users', identifier)
+
+
+def login_record(request: Request, identifier: str, ok: bool):
+    try:
+        con = _limit_db()
+        with con:
+            acct, ip = _limit_keys(request, identifier)
+            if ok:
+                con.execute("DELETE FROM fails WHERE k = ?", (acct,))
+            else:
+                for key in (acct, ip):
+                    con.execute("INSERT INTO fails (k, n, first) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = n + 1",
+                                (key, time.time()))
+        con.close()
+    except sqlite3.Error as exc:
+        logger.warning("login limit store unavailable: %s", exc)
+
 
 @app.post("/api/auth/login")
 @app.post("/api/auth/admin/login")
-async def login(user_data: UserLogin):
+async def login(user_data: UserLogin, request: Request):
     """Admin / Super Admin login (email or mobile number)"""
+    login_check_locked(request, user_data.email)
     user = _login_match('users', user_data.email, user_data.password)
+    if user or login_should_count('users', user_data.email):
+        login_record(request, user_data.email, bool(user))
     if not user:
         raise HTTPException(status_code=401, detail=LOGIN_FAILED)
     
@@ -1229,9 +1379,12 @@ async def login(user_data: UserLogin):
     }
 
 @app.post("/api/auth/officer/login")
-async def officer_login(user_data: UserLogin):
+async def officer_login(user_data: UserLogin, request: Request):
     """Officer login (email or mobile number)"""
+    login_check_locked(request, user_data.email)
     officer = _login_match('officers', user_data.email, user_data.password)
+    if officer or login_should_count('officers', user_data.email):
+        login_record(request, user_data.email, bool(officer))
     if not officer:
         raise HTTPException(status_code=401, detail=LOGIN_FAILED)
     
@@ -1746,11 +1899,13 @@ async def delete_temple(temple_id: str, current_admin = Depends(get_current_admi
 @app.post("/api/temples/{temple_id}/logo")
 async def upload_temple_logo(temple_id: str, file: UploadFile = File(...), current_admin = Depends(get_current_admin)):
     """Upload temple logo"""
-    filename = f"{uuid.uuid4()}{os.path.splitext(file.filename)[1]}"
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large")
+    filename = f"{uuid.uuid4()}{checked_upload_ext(content, IMAGE_KINDS, 'image')}"
     file_path = f"logos/{filename}"
     full_path = get_primary_upload_path(file_path)
     os.makedirs(os.path.dirname(full_path), exist_ok=True)
-    content = await file.read()
     
     async with aiofiles.open(full_path, 'wb') as f:
         await f.write(content)
@@ -2388,14 +2543,16 @@ async def create_feedback_with_video(
     video: UploadFile = File(...)
 ):
     """Submit feedback with video"""
-    # Save video
-    video_filename = f"{uuid.uuid4()}{os.path.splitext(video.filename)[1]}"
+    # Save video (the content must really be a video)
+    content = await video.read()
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large")
+    video_filename = f"{uuid.uuid4()}{checked_upload_ext(content, VIDEO_KINDS, 'video')}"
     video_path = f"videos/{video_filename}"
     full_path = get_primary_upload_path(video_path)
     os.makedirs(os.path.dirname(full_path), exist_ok=True)
     
     async with aiofiles.open(full_path, 'wb') as f:
-        content = await video.read()
         await f.write(content)
 
     save_upload_record(video_path, video.filename or video_filename, os.path.splitext(video_filename)[1].lower(), len(content), None, content)
@@ -2942,25 +3099,16 @@ async def get_whatsapp_logs_alias(current_admin = Depends(get_current_admin)):
 
 @app.post("/upload/logo")
 async def upload_logo(file: UploadFile = File(...), authorization: str = Header(None)):
-    """Upload temple logo using frontend upload flow"""
-    # Optional auth check for admin/officer token
-    if authorization:
-        token = authorization.replace("Bearer ", "")
-        try:
-            jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        except JWTError:
-            raise HTTPException(status_code=401, detail="Invalid token")
+    """Upload temple logo using frontend upload flow (admin login required)"""
+    require_admin_token(authorization)
 
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided")
 
-    file_ext = os.path.splitext(file.filename)[1].lower()
-    if file_ext not in ['.png', '.jpg', '.jpeg', '.gif']:
-        raise HTTPException(status_code=400, detail="Invalid file type")
-
     file_content = await file.read()
     if len(file_content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large")
+    file_ext = checked_upload_ext(file_content, IMAGE_KINDS, 'image')
 
     output_name = f"logos/{uuid.uuid4()}{file_ext}"
     path = get_primary_upload_path(output_name)
@@ -2999,13 +3147,10 @@ async def upload_video(file: UploadFile = File(...), authorization: str = Header
         except JWTError:
             raise HTTPException(status_code=401, detail="Invalid token")
 
-    file_ext = os.path.splitext(file.filename)[1].lower() or '.webm'
-    if file_ext not in ['.webm', '.mp4', '.mov', '.mkv']:
-        raise HTTPException(status_code=400, detail="Invalid video type")
-
     file_content = await file.read()
     if len(file_content) > 50 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large")
+    file_ext = checked_upload_ext(file_content, VIDEO_KINDS, 'video')
 
     output_name = f"videos/{uuid.uuid4()}{file_ext}"
     path = get_primary_upload_path(output_name)
@@ -3983,8 +4128,8 @@ async def feedback_question_report(
     }
 
 
-@app.on_event("startup")
 async def startup():
+    """Run once when the server starts (called from _lifespan)."""
     """Initialize on startup"""
     logger.info("=" * 50)
     logger.info("Temple Feedback System API - SQL Server")
