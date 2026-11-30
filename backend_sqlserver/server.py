@@ -1139,10 +1139,13 @@ async def get_current_admin(authorization: str = Header(None)):
         
         if role not in ("admin", "superadmin"):
             raise HTTPException(status_code=403, detail="Admin access required")
-        
-        return {"id": user_id, "role": role}
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    # 30 Nov 2026 (access-control audit): role from the users table, not from the token.
+    row = _admin_row(user_id)
+    if row.get('role') not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return {"id": user_id, "role": row.get('role')}
 
 
 async def get_current_superadmin(authorization: str = Header(None)):
@@ -1153,9 +1156,43 @@ async def get_current_superadmin(authorization: str = Header(None)):
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         if payload.get("role") != "superadmin":
             raise HTTPException(status_code=403, detail="Super Admin access required")
-        return {"id": payload.get("sub"), "role": "superadmin"}
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
+    if _admin_row(payload.get("sub")).get('role') != "superadmin":
+        raise HTTPException(status_code=403, detail="Super Admin access required")
+    return {"id": payload.get("sub"), "role": "superadmin"}
+
+
+def _admin_row(user_id) -> dict:
+    """The admin's users row; 401 when the account no longer exists, 503 when the DB cannot say (never 'allow')."""
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    try:
+        row = execute_query("SELECT id, role, temple_id, permissions FROM users WHERE id = ?", (str(user_id),), fetch_one=True)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Please try again in a moment")
+    if not row:
+        raise HTTPException(status_code=401, detail="Account no longer exists")
+    return row
+
+
+def _require_admin_perm(current_admin: dict, perm: str, all_temples: bool = False) -> Optional[str]:
+    """Super Admin always passes. An admin needs `perm` ticked by the Super Admin (the menu used to be the only
+    check). all_temples=True: only admins not limited to one temple (temples list, shared services).
+    Returns the admin's temple (None = all temples)."""
+    if current_admin.get("role") == "superadmin":
+        return None
+    row = _admin_row(current_admin.get("id"))
+    try:
+        perms = json.loads(row['permissions']) if row.get('permissions') else []
+    except (TypeError, ValueError):
+        perms = []
+    if perm not in perms:
+        raise HTTPException(status_code=403, detail="You do not have permission for this. Ask the Super Admin.")
+    scope = str(row['temple_id']).strip().lower() if row.get('temple_id') and str(row['temple_id']).strip() else None
+    if all_temples and scope:
+        raise HTTPException(status_code=403, detail="Only the Super Admin can change this (it is shared by all temples).")
+    return scope
 
 def _admin_temple_id(user_id) -> Optional[str]:
     """The one temple an admin is limited to (None = all temples). Read fresh from the users table."""
@@ -1164,8 +1201,10 @@ def _admin_temple_id(user_id) -> Optional[str]:
     try:
         row = execute_query("SELECT temple_id FROM users WHERE id = ?", (str(user_id),), fetch_one=True)
     except Exception:
-        return None
-    value = (row or {}).get('temple_id')
+        raise HTTPException(status_code=503, detail="Please try again in a moment")  # used to mean "all temples"
+    if not row:
+        raise HTTPException(status_code=401, detail="Account no longer exists")  # deleted admin: never "all temples"
+    value = row.get('temple_id')
     return str(value).strip().lower() if value and str(value).strip() else None
 
 
@@ -1815,6 +1854,7 @@ def _all_temples():
 @app.post("/api/temples")
 async def create_temple(temple: TempleCreate, current_admin = Depends(get_current_admin)):
     """Create a new temple"""
+    _require_admin_perm(current_admin, "temples", all_temples=True)
     temple_id = str(uuid.uuid4())
     
     execute_query(
@@ -1866,6 +1906,9 @@ async def get_temple_by_email(email: str):
 @app.put("/api/temples/{temple_id}")
 async def update_temple(temple_id: str, temple: TempleUpdate, current_admin = Depends(get_current_admin)):
     """Update temple"""
+    scope = _require_admin_perm(current_admin, "temples")
+    if scope and not _same_id(temple_id, scope):
+        raise HTTPException(status_code=403, detail="You can only change your own temple")
     updates = []
     params = []
     
@@ -1891,14 +1934,17 @@ async def update_temple(temple_id: str, temple: TempleUpdate, current_admin = De
     return {"message": "Temple updated successfully"}
 
 @app.delete("/api/temples/{temple_id}")
-async def delete_temple(temple_id: str, current_admin = Depends(get_current_admin)):
-    """Delete temple"""
+async def delete_temple(temple_id: str, current_admin = Depends(get_current_superadmin)):
+    """Delete temple (Super Admin only - any admin could delete any temple before 30 Nov 2026)"""
     execute_query("DELETE FROM temples WHERE id = ?", (temple_id,))
     return {"message": "Temple deleted successfully"}
 
 @app.post("/api/temples/{temple_id}/logo")
 async def upload_temple_logo(temple_id: str, file: UploadFile = File(...), current_admin = Depends(get_current_admin)):
     """Upload temple logo"""
+    scope = _require_admin_perm(current_admin, "temples")
+    if scope and not _same_id(temple_id, scope):
+        raise HTTPException(status_code=403, detail="You can only change your own temple")
     content = await file.read()
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large")
@@ -2100,9 +2146,20 @@ def _all_officers():
     set_cached_response(cache_key, response)
     return response
 
+def _officer_in_scope(current_admin: dict, officer_id: str) -> None:
+    """Officer changes need the 'officers' permission; a temple admin only reaches their own temple's officers
+    (before 30 Nov 2026 any admin could edit / reset the password of / delete any temple's officers)."""
+    scope = _require_admin_perm(current_admin, "officers")
+    if scope:
+        off = execute_query("SELECT temple_id FROM officers WHERE id = ?", (officer_id,), fetch_one=True)
+        if not off or not _same_id(off.get('temple_id'), scope):
+            raise HTTPException(status_code=404, detail="Officer not found")
+
+
 @app.post("/api/officers")
 async def create_officer(officer: OfficerCreate, current_admin = Depends(get_current_admin)):
     """Create a new officer"""
+    _require_admin_perm(current_admin, "officers")
     # Check if email exists
     existing = execute_query("SELECT id FROM officers WHERE email = ?", (officer.email,), fetch_one=True)
     if existing:
@@ -2151,6 +2208,10 @@ async def create_officer(officer: OfficerCreate, current_admin = Depends(get_cur
 @app.put("/api/officers/{officer_id}")
 async def update_officer(officer_id: str, officer: OfficerUpdate, current_admin = Depends(get_current_admin)):
     """Update officer details"""
+    _officer_in_scope(current_admin, officer_id)
+    _sc = _admin_temple_id(current_admin.get("id")) if current_admin.get("role") == "admin" else None
+    if _sc:
+        officer.temple_id = _sc  # a temple admin cannot move an officer to another temple or to "all temples"
     existing_officer = execute_query(
         "SELECT id FROM officers WHERE id = ?",
         (officer_id,),
@@ -2218,6 +2279,7 @@ async def update_officer(officer_id: str, officer: OfficerUpdate, current_admin 
 @app.put("/api/officers/{officer_id}/reset-password")
 async def reset_officer_password(officer_id: str, payload: OfficerPasswordReset, current_admin = Depends(get_current_admin)):
     """Reset officer password"""
+    _officer_in_scope(current_admin, officer_id)
     existing_officer = execute_query(
         "SELECT id FROM officers WHERE id = ?",
         (officer_id,),
@@ -2261,6 +2323,7 @@ async def update_officer_role(officer_id: str, role_update: OfficerRoleUpdate, c
 @app.delete("/api/officers/{officer_id}")
 async def delete_officer(officer_id: str, current_admin = Depends(get_current_admin)):
     """Delete officer"""
+    _officer_in_scope(current_admin, officer_id)
     execute_query("DELETE FROM officers WHERE id = ?", (officer_id,))
     return {"message": "Officer deleted successfully"}
 
@@ -2305,6 +2368,7 @@ def _clean_category(raw) -> str:
 async def create_service(name: str = Query(...), category: Optional[str] = Query(None), name_te: Optional[str] = Query(None),
                          name_hi: Optional[str] = Query(None), current_admin = Depends(get_current_admin)):
     """Create a new service (with its category)"""
+    _require_admin_perm(current_admin, "services", all_temples=True)
     # Get max order
     max_order = execute_query("SELECT MAX(display_order) as max_order FROM services", fetch_one=True)
     order = (max_order['max_order'] or 0) + 1
@@ -2333,6 +2397,7 @@ async def create_service(name: str = Query(...), category: Optional[str] = Query
 @app.put("/api/services/{service_id}")
 async def update_service(service_id: str, payload: dict = Body(...), current_admin = Depends(get_current_admin)):
     """Rename a service and / or change its category."""
+    _require_admin_perm(current_admin, "services", all_temples=True)
     row = execute_query("SELECT * FROM services WHERE id = ?", (service_id,), fetch_one=True)
     if not row:
         raise HTTPException(status_code=404, detail="Service not found")
@@ -2353,6 +2418,7 @@ async def update_service(service_id: str, payload: dict = Body(...), current_adm
 @app.delete("/api/services/{service_id}")
 async def delete_service(service_id: str, current_admin = Depends(get_current_admin)):
     """Delete service"""
+    _require_admin_perm(current_admin, "services", all_temples=True)
     execute_query("DELETE FROM services WHERE id = ?", (service_id,))
     _invalidate_service_categories()
     return {"message": "Service deleted successfully"}
@@ -3895,8 +3961,25 @@ async def create_manual_feedback(payload: ManualFeedbackCreate):
 @app.get("/api/feedback/{feedback_id}/answers")
 async def get_feedback_answers(feedback_id: str, authorization: str = Header(None)):
     """Answers of one Manual Feedback (Feedback Monitoring / Officer dashboard)."""
-    if _token_payload(authorization).get("role") not in ("admin", "superadmin", "officer"):
+    tok = _token_payload(authorization)
+    if tok.get("role") not in ("admin", "superadmin", "officer"):
         raise HTTPException(status_code=401, detail="Login required")
+    # 30 Nov 2026: only feedback of the caller's own temple (any officer / temple admin could read any temple's)
+    fbt = execute_query("SELECT temple_id FROM feedback WHERE id = ?", (feedback_id,), fetch_one=True)
+    if not fbt:
+        raise HTTPException(status_code=404, detail="Feedback not found")
+    if tok.get("role") == "admin":
+        a_scope = _admin_temple_id(tok.get("sub"))
+        if a_scope and not _same_id(fbt.get('temple_id'), a_scope):
+            raise HTTPException(status_code=404, detail="Feedback not found")
+    elif tok.get("role") == "officer":
+        off = execute_query("SELECT temple_id FROM officers WHERE id = ?", (tok.get("sub"),), fetch_one=True)
+        if not off:
+            raise HTTPException(status_code=401, detail="Login required")
+        if off.get('temple_id') and not _same_id(fbt.get('temple_id'), off.get('temple_id')):
+            raise HTTPException(status_code=404, detail="Feedback not found")
+    elif tok.get("role") == "superadmin":
+        _admin_row(tok.get("sub"))
     rows = execute_query(
         """SELECT a.answer_type, a.answer, q.label, q.question_en, q.display_order
            FROM feedback_answers a LEFT JOIN feedback_questions q ON q.id = a.question_id
