@@ -8,6 +8,16 @@ import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import { ArrowRight, BellRing, Eye, EyeOff, ListChecks, LockKeyhole, ShieldCheck, UserRound, Video } from 'lucide-react';
 
+// Mobile numbers are 10 digits: when the box holds only digits (or +91 / spaces), keep just the 10-digit number.
+const mobileInput = (v) => {
+  if (!/^[\d\s+()-]*$/.test(v) || !/\d/.test(v)) return v;
+  let d = v.replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  return d.slice(0, 10);
+};
+const badMobile = (v) => /^\d+$/.test(v) && v.length !== 10;
+
 // Admins and officers live in separate tables, so one form tries the admin login and then the officer login.
 const authenticate = async (credentials) => {
   try {
@@ -48,6 +58,7 @@ const Login = () => {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (badMobile(email)) { toast.error('Enter the 10-digit mobile number'); return; }
     setLoading(true);
 
     try {
@@ -67,6 +78,7 @@ const Login = () => {
 
   const handleSendOtp = async (e) => {
     e?.preventDefault();
+    if (badMobile(identifier)) { toast.error('Enter the 10-digit mobile number'); return; }
     setLoading(true);
     try {
       const response = await axios.post(`${API}/auth/forgot-password`, { identifier });
@@ -183,7 +195,7 @@ const Login = () => {
                         inputMode="email"
                         autoComplete="username"
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => setEmail(mobileInput(e.target.value))}
                         data-testid="login-email-input"
                         placeholder="you@temple.com or 10-digit mobile"
                         className={`${inputClass} pl-10`}
@@ -237,7 +249,7 @@ const Login = () => {
                     <Input
                       id="identifier"
                       value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
+                      onChange={(e) => setIdentifier(mobileInput(e.target.value))}
                       data-testid="forgot-identifier-input"
                       placeholder="you@temple.com or 10-digit mobile"
                       className={inputClass}
