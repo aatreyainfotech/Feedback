@@ -1529,6 +1529,13 @@ def ensure_account_schema():
             ELSE 'General' END
         WHERE category IS NULL;
         """,
+        # Advertisement banner printed at the bottom of the temple's feedback QR poster (Super Admin).
+        """
+        IF COL_LENGTH('temples', 'ad_banner_path') IS NULL
+        BEGIN
+            ALTER TABLE temples ADD ad_banner_path NVARCHAR(500) NULL;
+        END
+        """,
     ]
     for query in statements:
         try:
@@ -1833,7 +1840,7 @@ def _all_temples():
         return cached
 
     temples = execute_query(
-        "SELECT id, name, location, email, logo_path, officer_id, created_at FROM temples ORDER BY created_at DESC",
+        "SELECT id, name, location, email, logo_path, ad_banner_path, officer_id, created_at FROM temples ORDER BY created_at DESC",
         fetch_all=True,
     )
     response = [
@@ -1843,6 +1850,7 @@ def _all_temples():
             "location": t['location'],
             "email": t['email'],
             "logo_path": t['logo_path'],
+            "ad_banner_path": t.get('ad_banner_path'),
             "officer_id": str(t['officer_id']) if t['officer_id'] else None,
             "created_at": t['created_at'].isoformat() if t['created_at'] else None
         }
@@ -1964,6 +1972,31 @@ async def upload_temple_logo(temple_id: str, file: UploadFile = File(...), curre
     )
     
     return {"logo_path": file_path}
+
+@app.post("/api/temples/{temple_id}/ad-banner")
+async def upload_temple_ad_banner(temple_id: str, file: UploadFile = File(...), current_admin = Depends(get_current_superadmin)):
+    """Advertisement banner for the bottom of the temple's feedback QR poster (PNG / JPG, max 2 MB)."""
+    if not execute_query("SELECT id FROM temples WHERE id = ?", (temple_id,), fetch_one=True):
+        raise HTTPException(status_code=404, detail="Temple not found")
+    content = await file.read()
+    if len(content) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Banner too large (max 2 MB)")
+    filename = f"{uuid.uuid4()}{checked_upload_ext(content, ('.png', '.jpg'), 'PNG or JPG image')}"
+    file_path = f"logos/ad-{filename}"
+    full_path = get_primary_upload_path(file_path)
+    os.makedirs(os.path.dirname(full_path), exist_ok=True)
+    async with aiofiles.open(full_path, 'wb') as f:
+        await f.write(content)
+    save_upload_record(file_path, file.filename or filename, os.path.splitext(filename)[1].lower(), len(content), None, content)
+    execute_query("UPDATE temples SET ad_banner_path = ?, updated_at = GETUTCDATE() WHERE id = ?", (file_path, temple_id))
+    return {"ad_banner_path": file_path}
+
+
+@app.delete("/api/temples/{temple_id}/ad-banner")
+async def delete_temple_ad_banner(temple_id: str, current_admin = Depends(get_current_superadmin)):
+    """Remove the poster advertisement banner (the file stays on disk, like replaced logos)."""
+    execute_query("UPDATE temples SET ad_banner_path = NULL, updated_at = GETUTCDATE() WHERE id = ?", (temple_id,))
+    return {"ad_banner_path": None}
 
 # =====================================================
 # TABLET REGISTRATION (FIX YOUR ERROR)

@@ -29,7 +29,7 @@ const TempleQrCard = ({ temple, onOpen }) => {
         onClick={() => onOpen(temple)}
         className="mt-4 w-full bg-[#721C24] hover:bg-[#5A161C] text-white"
       >
-        View &amp; Download Poster
+        View &amp; Download Poster (PDF)
       </Button>
     </div>
   );
@@ -41,16 +41,18 @@ const TempleQrCodes = () => {
   const [selected, setSelected] = useState(null);
   const allowed = isSuperAdminUser();
 
+  const load = () => api.get('/temples')
+    .then((res) => setTemples(res.data))
+    .catch(() => toast.error('Failed to load temples'))
+    .finally(() => setLoading(false));
+
   useEffect(() => {
     if (!allowed) {
       setLoading(false);
       return;
     }
-    api.get('/temples')
-      .then((res) => setTemples(res.data))
-      .catch(() => toast.error('Failed to load temples'))
-      .finally(() => setLoading(false));
-  }, [allowed]);
+    load();
+  }, [allowed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!allowed) {
     return <div className="text-center py-16 text-[#721C24] font-semibold">Temple QR codes are available to the Super Admin only.</div>;
@@ -74,7 +76,7 @@ const TempleQrCodes = () => {
         </div>
       )}
 
-      <TempleQrDialog temple={selected} onClose={() => setSelected(null)} />
+      <TempleQrDialog temple={selected} onClose={() => setSelected(null)} onChanged={load} />
     </div>
   );
 };

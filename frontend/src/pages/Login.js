@@ -6,7 +6,7 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
-import { ArrowRight, BellRing, Eye, EyeOff, KeyRound, ListChecks, LockKeyhole, ShieldCheck, UserRound, Video } from 'lucide-react';
+import { ArrowRight, BellRing, Eye, EyeOff, ListChecks, LockKeyhole, ShieldCheck, UserRound, Video } from 'lucide-react';
 
 // Admins and officers live in separate tables, so one form tries the admin login and then the officer login.
 const authenticate = async (credentials) => {
@@ -160,8 +160,8 @@ const Login = () => {
           <div className="overflow-hidden rounded-3xl bg-white shadow-[0_20px_60px_-20px_rgba(74,16,22,0.35)] ring-1 ring-[#721C24]/10">
             <div className="login-card-head px-7 py-6 text-white">
               <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#F4C430] text-[#4A1016]">
-                  {mode === 'login' ? <LockKeyhole size={20} /> : <KeyRound size={20} />}
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 ring-2 ring-[#F4C430]">
+                  <img src="/aatreya-logo-icon.png" alt="Aatreya" className="h-full w-full object-contain" />
                 </span>
                 <div>
                   <h2 className="text-2xl font-extrabold leading-tight" style={{ color: "#fff" }}>{titles[mode]}</h2>
